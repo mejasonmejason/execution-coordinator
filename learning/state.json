@@ -1,0 +1,37 @@
+{
+ "last_run": "2026-11-29",
+ "last_report": "learning/2026-11-29.md",
+ "seen": [
+  "https://arxiv.org/abs/2602.12670",
+  "https://arxiv.org/abs/2608.21156",
+  "https://arxiv.org/abs/2608.21884",
+  "https://claude.com/blog/a-harness-for-every-task-dynamic-workflows-in-claude-code",
+  "https://claude.com/blog/new-in-claude-managed-agents",
+  "https://claude.com/resources/articles/getting-started-with-loops",
+  "https://code.claude.com/docs/en/claude-projects",
+  "https://code.claude.com/docs/en/goal",
+  "https://code.claude.com/docs/en/plugin-evals",
+  "https://code.claude.com/docs/en/routines",
+  "https://code.claude.com/docs/en/workflows",
+  "https://gist.github.com/CrimsonGlory/ec2206c976f5d0527b7b432f4b9cc33f",
+  "https://github.com/anthropics/claude-cookbooks/tree/main/managed_agents",
+  "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/claude-security",
+  "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/ralph-loop",
+  "https://github.com/mejasonmejason/execution-coordinator/issues/14",
+  "https://github.com/mejasonmejason/execution-coordinator/issues/16",
+  "https://github.com/mejasonmejason/execution-coordinator/issues/17",
+  "https://mer.vin/2026/07/claude-graph-engineering-14-step-roadmap-for-dynamic-workflows-and-subagent-fleets/",
+  "https://todatabeyond.substack.com/p/loops-vs-graphs-for-ai-coding-agents",
+  "https://www.aibuilderclub.com/blog/graph-engineering-with-claude-code",
+  "https://www.anthropic.com/research/building-c-compiler",
+  "https://www.anthropic.com/research/components-of-agent-memory",
+  "https://www.anthropic.com/research/demystifying-evals-for-ai-agents",
+  "https://www.anthropic.com/research/harness-design-long-running-apps",
+  "https://www.anthropic.com/research/managed-agents",
+  "https://www.anthropic.com/research/redesigning-source-control",
+  "https://www.frankx.ai/blog/graph-engineering-claude-code"
+ ],
+ "unreachable": {
+  "https://x.com/mentalium_/status/2124177042778321182": "HTTP 402 login wall (2026-11-29)"
+ }
+}

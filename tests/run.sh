@@ -1036,5 +1036,15 @@ gp=$(sed -n 's/^TOTAL pass=\([0-9]*\) fail=.*/\1/p' <<<"$gold"); gf=$(sed -n 's/
 if [ -n "$gp" ] && [ -n "$gf" ]; then pass=$((pass + gp)); fail=$((fail + gf))
 else echo "FAIL check-skill goldens printed no TOTAL line"; fail=$((fail + 1)); fi
 
+# ---- workflow graphs: offline dry runs ------------------------------------------------------------------------
+# tests/workflows.mjs runs each workflows/*.js against a stub agent() and checks the graph's plain-code routing.
+# Its PASS/FAIL lines and its TOTAL fold into this suite's totals. Node is required; without it this is one FAIL.
+if command -v node >/dev/null 2>&1; then
+  wf=$(node "$S/tests/workflows.mjs" 2>&1); echo "$wf" | grep -v '^TOTAL '
+  wp=$(sed -n 's/^TOTAL pass=\([0-9]*\) fail=.*/\1/p' <<<"$wf"); wfl=$(sed -n 's/^TOTAL pass=[0-9]* fail=\([0-9]*\)$/\1/p' <<<"$wf")
+  if [ -n "$wp" ] && [ -n "$wfl" ]; then pass=$((pass + wp)); fail=$((fail + wfl))
+  else echo "FAIL tests/workflows.mjs printed no TOTAL line"; fail=$((fail + 1)); fi
+else echo "FAIL node is not installed, so the workflow dry runs did not run"; fail=$((fail + 1)); fi
+
 echo "TOTAL pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]

@@ -15,7 +15,11 @@ A skill for Claude and Codex that acts as a control tower for multi-PR engineeri
 | `hooks/claude-merge-gate.sh` | PreToolUse hook for Claude Code and Codex. Blocks a merge unless `ready.sh` passes. |
 | `hooks/claude-stop-hook.sh` | Stop hook for Claude Code and Codex. Keeps the owning session working while its status is active. |
 | `hooks/session-start.sh` | SessionStart hook for Claude Code and Codex. While a coordination is in progress, it tells a new, resumed or compacted session the state and to read the skill and ledger first. Otherwise it prints nothing. |
-| `references/` | Detail that `SKILL.md` loads only when a task needs it. |
+| `references/` | Detail that `SKILL.md` loads only when a task needs it. `references/automations.md` is the automation kit every coordinator installs at kickoff. |
+| `workflows/coord-sweep.js` | The sweep as a graph: discover, audit each PR, a fresh-context skeptic for every READY claim, actions computed in code, a completeness critic. Read-only. |
+| `workflows/learning-loop.js` | The daily learning loop as a graph: one scout per source, a skeptic per source, a proposer and a critic. Read-only; the calling session writes the report, PR and email. |
+| `learning/` | Daily learning reports (`learning/<date>.md`), the index, and `state.json` (URLs already reported). |
+| `tests/workflows.mjs` | Offline dry runs of `workflows/*.js` against a stub `agent()`. `tests/run.sh` runs it. |
 | `evals/` | Model-behavior and trigger evals; see `evals/README.md`. |
 | `tests/run.sh` | Offline test suite. `gh` is replaced by a stub, so nothing touches GitHub. |
 | `docs/OVERVIEW.md` | Diagrams of the whole skill. GitHub draws them from Mermaid. |
@@ -41,7 +45,7 @@ Every merge to `main` runs `.github/workflows/skill.yml`. It runs the tests and 
 ## Test
 
 ```bash
-bash tests/run.sh   # 742 cases, offline; exit 0 when all pass
+bash tests/run.sh   # 780 cases, offline; exit 0 when all pass
 ```
 
 Run the suite before and after every change. A rule that a script can enforce gets a test case.
@@ -61,3 +65,4 @@ Run the suite before and after every change. A rule that a script can enforce ge
 | v9 | Review effort scales with risk: advisors, scouts and extra reviewers only for high risk or real uncertainty; three-reviewer acceptance stays for auth, security, payments, ledger, data migrations, infrastructure and weakened gates. Bookkeeping is implied in plans. Restores rules a rule-by-rule audit found weakened, settles who keeps a project when two coordinators collide, and fixes the heavy-local-job contradiction. Same size. In head-to-head tests efficiency rose from 3.86 to 4.02 of 5. |
 | v10 | Codex support. The hooks run unchanged under Codex hooks. `status.sh` takes the session owner from the nearest `claude` or `codex` process, so an id inherited from a parent agent does not win. `SKILL.md` §0a maps executors, resume, sandbox network, hooks and reply markers to Codex. CI checks `agents/openai.yaml`. Diagrams in `docs/OVERVIEW.md`. |
 | v11 | The description is narrower and in the third person. `SKILL.md` fits the 5,000-token budget, and detail moved to `references/`. Section numbers no longer jump, and hard rules give their reasons. Model evals live in `evals/`. CI checks for drift: size budget, reference links, `agents/openai.yaml` limits and the README test count. |
+| v12 | Prompts to loops to graphs. `references/automations.md` gives every coordinator, project ones included, an automation kit at kickoff: sweeper, PR watch, post-merge verify, backlog sync (GitHub Issues or Linear), channel digest, weekly retro, and one account-wide daily learning loop that emails a report and opens proposal PRs. The sweep and the learning loop are workflow graphs in `workflows/` with typed node outputs and verifier nodes, dry-run tested offline. |
