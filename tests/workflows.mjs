@@ -129,6 +129,18 @@ for (const f of files) {
   t(has3('hold', 21) && !has3('merge-candidate', 21), 'sweep: an open parent outside a targeted selection still holds the child')
   t(has3('investigate-ready', 22) && !has3('merge-candidate', 22), 'sweep: a READY PR whose skeptic returns nothing is investigated')
 
+  // Third review round: a node that throws must not drop its PR.
+  const inv4 = { prs: [pr(31), pr(32)], tasks: [] }
+  const r4 = await run('coord-sweep.js', { repo: 'o/r' }, label => {
+    if (label === 'discover') return inv4
+    if (label === 'audit:#31' || label === 'refute:#32') throw new Error('structured output retries exhausted')
+    if (label.startsWith('audit:#')) return { ...audit, head_sha: 'sha' + label.slice(7) }
+    return 'none'
+  })
+  const has4 = (k, n) => r4.out.actions.some(a => a.kind === k && a.pr === n)
+  t(has4('reaudit', 31), 'sweep: an auditor that throws still gets a reaudit action')
+  t(has4('investigate-ready', 32) && !has4('merge-candidate', 32), 'sweep: a skeptic that throws is investigated, never merged')
+
   const dead = await run('coord-sweep.js', { repo: 'o/r' }, () => null)
   t(dead.out.error === 'discover failed' && dead.calls.length === 1, 'sweep: a failed discover stops the graph')
 }
@@ -184,6 +196,9 @@ for (const f of files) {
     'learning: x_browser adds a read-only X scout bound to that browser')
   t(xr.out.unreachable.some(u => /x-ai-topic: browser offline/.test(u)) && xr.out.report !== null,
     'learning: an offline browser is recorded and the rest of the graph still reports')
+
+  const thr = await run('learning-loop.js', { seen: [] }, (label, prompt) => { if (label === 'scout:internal') throw new Error('boom'); return stub(label, prompt) })
+  t(thr.out.unreachable.some(u => /internal: scout or skeptic failed/.test(u)), 'learning: a scout that throws is recorded as unreachable')
 
   const empty = await run('learning-loop.js', { seen: [] }, label => (label.startsWith('scout:') ? { reachable: true, findings: [] } : stub(label, '')))
   t(empty.out.report === null && !empty.calls.some(c => ['proposer', 'critic'].includes(c.opts.label)), 'learning: no findings = no proposer, no critic')

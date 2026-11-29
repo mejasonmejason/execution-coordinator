@@ -175,7 +175,8 @@ const sourceResults = await pipeline(
   },
 )
 
-const results = sourceResults.filter(Boolean)
+// A scout or skeptic that throws leaves null in its slot. Record that source as unreachable rather than drop it silently.
+const results = SOURCES.map((s, i) => sourceResults[i] || { source: s.key, reachable: false, why: 'scout or skeptic failed', kept: [] })
 // Two scouts can find the same URL in one run; SEEN only holds earlier runs, so dedupe by URL here, keeping the first.
 const byUrl = new Map()
 for (const f of results.flatMap(r => r.kept)) if (!byUrl.has(f.url)) byUrl.set(f.url, f)

@@ -102,12 +102,13 @@ const audited = await pipeline(
       'comment has a reply or disposition, environment evidence is posted, expected non-required checks ran (green can mean ' +
       'skipped). Default to refuted=true when uncertain; a timeout is status=unverified. ' + RULE,
       { label: `refute:#${pr.number}`, phase: 'Refute', schema: REFUTE })
-      .then(refute => ({ pr, audit, refute }))
+      .then(refute => ({ pr, audit, refute }), () => ({ pr, audit, refute: null }))  // a thrown skeptic is unverified
   },
 )
 
 // Plan in code: stack order and ownership decide what the session may do next.
-const rows = audited.filter(Boolean)
+// A stage that throws leaves null in its inventory slot. Keep the PR, so a failed auditor still gets a reaudit action.
+const rows = inv.prs.map((pr, i) => audited[i] || { pr, audit: null, refute: null })
 // A READY claim survives only when the skeptic both failed to refute it and called it supported; a contradictory
 // verdict (refuted=true with status=supported) is investigated, never merged.
 const survived = r => Boolean(r.refute && r.refute.refuted === false && r.refute.status === 'supported')
