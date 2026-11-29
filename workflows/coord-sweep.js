@@ -79,8 +79,8 @@ const REFUTE = {
 
 phase('Discover')
 const inv = await agent(
-  `Inventory ${A.repo}. List open PRs (head SHA, base, stack parent), the backlog tasks (GitHub Issues, Linear or Jira, ` +
-  `whichever the ledger names) and the owners recorded in the ledger at ${A.ledger}. Classify every task into exactly one ` +
+  `Inventory ${A.repo}. List open PRs (head SHA, base, stack parent), the backlog tasks (the repo's GitHub Issues, ` +
+  `or the tracker the ledger names) and the owners recorded in the ledger at ${A.ledger}. Classify every task into exactly one ` +
   'bucket; the counts must sum to all tasks. ' + (A.prs ? `Limit PRs to: ${A.prs.join(', ')}. ` : '') + RULE,
   { label: 'discover', phase: 'Discover', schema: INVENTORY })
 

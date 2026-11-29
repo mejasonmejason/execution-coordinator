@@ -45,7 +45,7 @@ Every merge to `main` runs `.github/workflows/skill.yml`. It runs the tests and 
 ## Test
 
 ```bash
-bash tests/run.sh   # 785 cases, offline; exit 0 when all pass
+bash tests/run.sh   # 788 cases, offline; exit 0 when all pass
 ```
 
 Run the suite before and after every change. A rule that a script can enforce gets a test case.
@@ -65,4 +65,4 @@ Run the suite before and after every change. A rule that a script can enforce ge
 | v9 | Review effort scales with risk: advisors, scouts and extra reviewers only for high risk or real uncertainty; three-reviewer acceptance stays for auth, security, payments, ledger, data migrations, infrastructure and weakened gates. Bookkeeping is implied in plans. Restores rules a rule-by-rule audit found weakened, settles who keeps a project when two coordinators collide, and fixes the heavy-local-job contradiction. Same size. In head-to-head tests efficiency rose from 3.86 to 4.02 of 5. |
 | v10 | Codex support. The hooks run unchanged under Codex hooks. `status.sh` takes the session owner from the nearest `claude` or `codex` process, so an id inherited from a parent agent does not win. `SKILL.md` §0a maps executors, resume, sandbox network, hooks and reply markers to Codex. CI checks `agents/openai.yaml`. Diagrams in `docs/OVERVIEW.md`. |
 | v11 | The description is narrower and in the third person. `SKILL.md` fits the 5,000-token budget, and detail moved to `references/`. Section numbers no longer jump, and hard rules give their reasons. Model evals live in `evals/`. CI checks for drift: size budget, reference links, `agents/openai.yaml` limits and the README test count. |
-| v12 | Prompts to loops to graphs. `references/automations.md` gives every coordinator, project ones included, an automation kit at kickoff: sweeper, PR watch, post-merge verify, backlog sync (GitHub Issues or Linear), channel digest, weekly retro, and one account-wide daily learning loop that emails a report and opens proposal PRs. The sweep and the learning loop are workflow graphs in `workflows/` with typed node outputs and verifier nodes, dry-run tested offline. |
+| v12 | Prompts to loops to graphs. `references/automations.md` gives every coordinator, project ones included, an automation kit at kickoff: sweeper, PR watch, post-merge verify, backlog sync in GitHub Issues, daily email digest to the owner (never a team chat), weekly retro, and one account-wide daily learning loop that emails a report and opens proposal PRs. The sweep and the learning loop are workflow graphs in `workflows/` with typed node outputs and verifier nodes, dry-run tested offline. |

@@ -167,6 +167,15 @@ for (const f of files) {
     ? (['anthropic-engineering', 'community'].includes(label.slice(6)) ? dupScout : { reachable: true, findings: [] }) : stub(label, prompt))
   t(dup.out.findings.length === 1, 'learning: one URL found by two scouts is reported once', String(dup.out.findings.length))
 
+  t(!calls.some(c => c.opts.label === 'scout:x-ai-topic'), 'learning: no x_browser = no X scout')
+  const xr = await run('learning-loop.js', { seen: [], x_browser: 'dev-1' }, (label, prompt) => label === 'scout:x-ai-topic'
+    ? { reachable: false, unreachable_reason: 'browser offline', findings: [] } : stub(label, prompt))
+  const xs = xr.calls.find(c => c.opts.label === 'scout:x-ai-topic')
+  t(Boolean(xs) && /deviceId dev-1/.test(xs.prompt) && /READ ONLY: never post, reply, like/.test(xs.prompt),
+    'learning: x_browser adds a read-only X scout bound to that browser')
+  t(xr.out.unreachable.some(u => /x-ai-topic: browser offline/.test(u)) && xr.out.report !== null,
+    'learning: an offline browser is recorded and the rest of the graph still reports')
+
   const empty = await run('learning-loop.js', { seen: [] }, label => (label.startsWith('scout:') ? { reachable: true, findings: [] } : stub(label, '')))
   t(empty.out.report === null && !empty.calls.some(c => ['proposer', 'critic'].includes(c.opts.label)), 'learning: no findings = no proposer, no critic')
 }

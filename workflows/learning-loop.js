@@ -14,7 +14,10 @@ export const meta = {
 // The graph only reads and returns data. The calling session writes learning/<date>.md, opens the PR and the
 // issues, and sends the email, so every side effect stays in one place where its rules are checked.
 //
-// args: { date: 'YYYY-MM-DD', since: 'YYYY-MM-DD', seen: [url, ...], skill_dir: '/abs/path/to/execution-coordinator' }
+// args: { date: 'YYYY-MM-DD', since: 'YYYY-MM-DD', seen: [url, ...], skill_dir: '/abs/path/to/execution-coordinator',
+//         x_browser?: '<Claude in Chrome deviceId of the owner's Chrome signed in to X>' }
+// With x_browser, one more scout reads the AI topic tab of the owner's own X home timeline in that browser. Without it,
+// or when that browser is not connected, X is recorded as unreachable and the rest of the graph runs unchanged.
 
 const A = args || {}
 const SINCE = A.since || 'the last 7 days'
@@ -126,7 +129,7 @@ const SOURCES = [
   {
     key: 'community',
     prompt: `Web search (mode extended) for practitioner writing since ${SINCE} on: graph engineering for agents, agent DAGs, ` +
-      'loop engineering, Claude Code workflows, self-improving skills, multi-agent code review, agent project management with Linear. ' +
+      'loop engineering, Claude Code workflows, self-improving skills, multi-agent code review, agent project management with GitHub Issues. ' +
       'Try one plain fetch of https://x.com/claudeai ; if X needs login, record that and use web results that quote posts instead. ' +
       'Keep only items with a concrete mechanism and a date. Skip hype with no mechanism.',
   },
@@ -139,6 +142,19 @@ const SOURCES = [
       'Each stalled or failing item is a finding whose url is the issue, PR or "trigger:<id>".',
   },
 ]
+if (A.x_browser) {
+  SOURCES.push({
+    key: 'x-ai-topic',
+    prompt: 'Read the owner\'s own X home timeline, AI topic tab, in their signed-in Chrome. Load the chrome-browser skill, ' +
+      `call list_connected_browsers, then select_browser with deviceId ${A.x_browser}. If that browser is not connected, return ` +
+      'reachable=false with unreachable_reason "browser offline" and stop. Otherwise open https://x.com/home in a new tab, select ' +
+      'the AI topic tab at the top of the timeline, and read about the top 60 posts by scrolling (open a thread or a linked ' +
+      'article when the post itself names a concrete technique). READ ONLY: never post, reply, like, repost, bookmark, follow, ' +
+      'send a message, open settings or click an ad, and close your tab at the end. Each finding\'s url is the post URL ' +
+      '(https://x.com/<handle>/status/<id>) and its date is the post date. Keep only posts with a concrete mechanism about ' +
+      `agents, Claude, Claude Code, orchestration, evals or self-improvement since ${SINCE}; skip engagement bait.`,
+  })
+}
 
 const sourceResults = await pipeline(
   SOURCES,
