@@ -120,6 +120,15 @@ for (const f of files) {
   t(has2('resolve-blocker', 13), 'sweep: a NOT READY PR with only blockers gets a resolve-blocker action')
   t(has2('report-human-gate', 14), 'sweep: a human gate is reported')
 
+  // Second review round: a targeted sweep that omits the open parent, and a skeptic that returns nothing.
+  const inv3 = { prs: [pr(21, { depends_on: [20] }), pr(22)], tasks: [] }
+  const r3 = await run('coord-sweep.js', { repo: 'o/r', prs: [21, 22] }, label => label === 'discover' ? inv3
+    : label.startsWith('audit:#') ? { ...audit, head_sha: 'sha' + label.slice(7) }
+    : label === 'refute:#21' ? { refuted: false, status: 'supported', evidence: 'ok' } : label === 'refute:#22' ? null : 'none')
+  const has3 = (k, n) => r3.out.actions.some(a => a.kind === k && a.pr === n)
+  t(has3('hold', 21) && !has3('merge-candidate', 21), 'sweep: an open parent outside a targeted selection still holds the child')
+  t(has3('investigate-ready', 22) && !has3('merge-candidate', 22), 'sweep: a READY PR whose skeptic returns nothing is investigated')
+
   const dead = await run('coord-sweep.js', { repo: 'o/r' }, () => null)
   t(dead.out.error === 'discover failed' && dead.calls.length === 1, 'sweep: a failed discover stops the graph')
 }

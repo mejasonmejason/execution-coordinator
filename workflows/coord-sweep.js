@@ -33,7 +33,7 @@ const INVENTORY = {
           number: { type: 'integer' }, url: { type: 'string' }, head_sha: { type: 'string' }, base: { type: 'string' },
           owner: { type: 'string', description: 'session, agent, bot or person that writes the branch; "none" if unknown' },
           task: { type: 'string', description: 'backlog task id or URL; "none" if the PR has no task' },
-          depends_on: { type: 'array', items: { type: 'integer' }, description: 'PRs below this one in its stack' },
+          depends_on: { type: 'array', items: { type: 'integer' }, description: 'still-open PRs below this one in its stack, listed even when outside a PR selection; merged ones omitted' },
         },
         required: ['number', 'url', 'head_sha', 'base', 'owner', 'task', 'depends_on'],
       },
@@ -113,8 +113,9 @@ const rows = audited.filter(Boolean)
 const survived = r => Boolean(r.refute && r.refute.refuted === false && r.refute.status === 'supported')
 const readyNums = new Set(rows.filter(r => r.audit && r.audit.ready_exit === 0 && survived(r)).map(r => r.pr.number))
 // Stacks merge bottom-up, one at a time: a PR whose stack parent is still open waits for that merge, then the next
-// sweep re-audits it on its retargeted base. Only a PR with no open PR below it can be a merge candidate.
-const openNums = new Set(rows.map(r => r.pr.number))
+// sweep re-audits it on its retargeted base. Only a PR with no open PR below it can be a merge candidate. depends_on
+// holds open parents only, and discovery lists them even outside an args.prs selection, so it is not intersected with
+// this sweep's inventory: a targeted sweep must not merge a child into an unmerged parent it did not audit.
 const actions = []
 for (const r of rows) {
   const { pr, audit, refute } = r
@@ -129,12 +130,14 @@ for (const r of rows) {
     for (const b of audit.blocks) actions.push({ pr: pr.number, kind: 'resolve-blocker', why: b, owner: pr.owner })
   }
   if (readyNums.has(pr.number)) {
-    const below = pr.depends_on.filter(n => openNums.has(n))
+    const below = pr.depends_on
     actions.push(below.length
       ? { pr: pr.number, kind: 'hold', why: `stack: #${below.join(', #')} below is still open; merge bottom-up, then re-audit` }
       : { pr: pr.number, kind: 'merge-candidate', why: `READY at ${audit.head_sha}, refutation failed`, head_sha: audit.head_sha })
-  } else if (refute) {
-    actions.push({ pr: pr.number, kind: 'investigate-ready', why: `${refute.status}: ${refute.evidence}` })
+  } else if (audit.ready_exit === 0) {
+    // READY by script but the claim did not survive: refuted, contradictory, unverified, or the skeptic returned nothing.
+    actions.push({ pr: pr.number, kind: 'investigate-ready',
+      why: refute ? `${refute.status}: ${refute.evidence}` : 'unverified: the skeptic returned no verdict' })
   }
 }
 for (const t of inv.tasks) {
