@@ -108,8 +108,13 @@ const audited = await pipeline(
 
 // Plan in code: stack order and ownership decide what the session may do next.
 const rows = audited.filter(Boolean)
-const readyNums = new Set(rows.filter(r => r.audit && r.audit.ready_exit === 0 && r.refute && r.refute.status === 'supported')
-  .map(r => r.pr.number))
+// A READY claim survives only when the skeptic both failed to refute it and called it supported; a contradictory
+// verdict (refuted=true with status=supported) is investigated, never merged.
+const survived = r => Boolean(r.refute && r.refute.refuted === false && r.refute.status === 'supported')
+const readyNums = new Set(rows.filter(r => r.audit && r.audit.ready_exit === 0 && survived(r)).map(r => r.pr.number))
+// Stacks merge bottom-up, one at a time: a PR whose stack parent is still open waits for that merge, then the next
+// sweep re-audits it on its retargeted base. Only a PR with no open PR below it can be a merge candidate.
+const openNums = new Set(rows.map(r => r.pr.number))
 const actions = []
 for (const r of rows) {
   const { pr, audit, refute } = r
@@ -119,12 +124,16 @@ for (const r of rows) {
   if (pr.task === 'none') actions.push({ pr: pr.number, kind: 'create-task', why: 'open PR with no task' })
   for (const a of audit.action_rows) actions.push({ pr: pr.number, kind: 'route-to-owner', why: a, owner: pr.owner })
   for (const c of audit.failing_checks) actions.push({ pr: pr.number, kind: 'diagnose-check', why: c, owner: pr.owner })
+  if (audit.human_gate && audit.human_gate !== 'none') actions.push({ pr: pr.number, kind: 'report-human-gate', why: audit.human_gate })
+  if (audit.ready_exit === 1) {
+    for (const b of audit.blocks) actions.push({ pr: pr.number, kind: 'resolve-blocker', why: b, owner: pr.owner })
+  }
   if (readyNums.has(pr.number)) {
-    const below = pr.depends_on.filter(n => !readyNums.has(n))
+    const below = pr.depends_on.filter(n => openNums.has(n))
     actions.push(below.length
-      ? { pr: pr.number, kind: 'hold', why: `stack: #${below.join(', #')} below is not READY` }
+      ? { pr: pr.number, kind: 'hold', why: `stack: #${below.join(', #')} below is still open; merge bottom-up, then re-audit` }
       : { pr: pr.number, kind: 'merge-candidate', why: `READY at ${audit.head_sha}, refutation failed`, head_sha: audit.head_sha })
-  } else if (refute && refute.status !== 'supported') {
+  } else if (refute) {
     actions.push({ pr: pr.number, kind: 'investigate-ready', why: `${refute.status}: ${refute.evidence}` })
   }
 }

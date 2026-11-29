@@ -104,6 +104,22 @@ for (const f of files) {
   t(calls.filter(c => c.opts.label !== 'critic').every(c => c.opts.schema), 'sweep: every node but the critic has a schema')
   t(calls.every(c => /Read only/.test(c.prompt) || c.opts.label === 'critic'), 'sweep: every working node is told it is read-only')
 
+  // Review findings on PR #18: contradictory verdicts, stack parents that are READY but unmerged, blockers, human gates.
+  const inv2 = { prs: [pr(10, { depends_on: [11] }), pr(11), pr(12), pr(13), pr(14)], tasks: [] }
+  const au2 = { 10: { ...audit, head_sha: 'sha10' }, 11: { ...audit, head_sha: 'sha11' }, 12: { ...audit, head_sha: 'sha12' },
+    13: { ...audit, head_sha: 'sha13', ready_exit: 1, blocks: ['mergeable is CONFLICTING'] },
+    14: { ...audit, head_sha: 'sha14', ready_exit: 1, blocks: ['missing required approval'], human_gate: 'alice: approve #14' } }
+  const rf2 = { 10: { refuted: false, status: 'supported', evidence: 'ok' }, 11: { refuted: false, status: 'supported', evidence: 'ok' },
+    12: { refuted: true, status: 'supported', evidence: 'contradictory' } }
+  const r2 = await run('coord-sweep.js', { repo: 'o/r' }, label => label === 'discover' ? inv2
+    : label.startsWith('audit:#') ? au2[label.slice(7)] : label.startsWith('refute:#') ? rf2[label.slice(8)] : 'none')
+  const has2 = (k, n) => r2.out.actions.some(a => a.kind === k && a.pr === n)
+  t(has2('merge-candidate', 11) && has2('hold', 10) && !has2('merge-candidate', 10),
+    'sweep: with parent and child both READY, only the stack bottom is a merge candidate')
+  t(has2('investigate-ready', 12) && !has2('merge-candidate', 12), 'sweep: refuted=true with status=supported is investigated, never merged')
+  t(has2('resolve-blocker', 13), 'sweep: a NOT READY PR with only blockers gets a resolve-blocker action')
+  t(has2('report-human-gate', 14), 'sweep: a human gate is reported')
+
   const dead = await run('coord-sweep.js', { repo: 'o/r' }, () => null)
   t(dead.out.error === 'discover failed' && dead.calls.length === 1, 'sweep: a failed discover stops the graph')
 }
@@ -145,6 +161,11 @@ for (const f of files) {
   t(out.report && out.report.headline === 'h' && out.critique === 'none', 'learning: proposer and critic run when findings survive')
   t(calls.filter(c => c.opts.label !== 'critic').every(c => c.opts.schema), 'learning: every node but the critic has a schema')
   t(calls.filter(c => c.opts.label.startsWith('scout:')).every(c => /login wall/.test(c.prompt)), 'learning: every scout is told not to get around a login wall')
+
+  const dupScout = { reachable: true, findings: [f('u/new')] }
+  const dup = await run('learning-loop.js', { seen: [] }, (label, prompt) => label.startsWith('scout:')
+    ? (['anthropic-engineering', 'community'].includes(label.slice(6)) ? dupScout : { reachable: true, findings: [] }) : stub(label, prompt))
+  t(dup.out.findings.length === 1, 'learning: one URL found by two scouts is reported once', String(dup.out.findings.length))
 
   const empty = await run('learning-loop.js', { seen: [] }, label => (label.startsWith('scout:') ? { reachable: true, findings: [] } : stub(label, '')))
   t(empty.out.report === null && !empty.calls.some(c => ['proposer', 'critic'].includes(c.opts.label)), 'learning: no findings = no proposer, no critic')

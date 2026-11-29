@@ -160,7 +160,10 @@ const sourceResults = await pipeline(
 )
 
 const results = sourceResults.filter(Boolean)
-const kept = results.flatMap(r => r.kept)
+// Two scouts can find the same URL in one run; SEEN only holds earlier runs, so dedupe by URL here, keeping the first.
+const byUrl = new Map()
+for (const f of results.flatMap(r => r.kept)) if (!byUrl.has(f.url)) byUrl.set(f.url, f)
+const kept = [...byUrl.values()]
 const unreachable = results.filter(r => !r.reachable).map(r => `${r.source}: ${r.why || 'unreachable'}`)
 log(`${kept.length} verified findings from ${results.length} sources; unreachable: ${unreachable.length}`)
 
