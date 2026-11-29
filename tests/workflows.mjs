@@ -74,7 +74,7 @@ for (const f of files) {
   const audits = {
     1: { ...audit, head_sha: 'sha1' },
     2: { ...audit, head_sha: 'sha2' },
-    3: { ...audit, head_sha: 'sha3', ready_exit: 1, blocks: ['unresolved thread'], action_rows: ['exec-a owes reply on thread 9'] },
+    3: { ...audit, head_sha: 'sha3', ready_exit: 1, blocks: [{ reason: 'unresolved thread', human_only: false }], action_rows: ['exec-a owes reply on thread 9'] },
     4: { ...audit, head_sha: 'sha4', ready_exit: 3 },
     5: { ...audit, head_sha: 'sha5', failing_checks: ['lint'] },
     6: null,
@@ -107,8 +107,8 @@ for (const f of files) {
   // Review findings on PR #18: contradictory verdicts, stack parents that are READY but unmerged, blockers, human gates.
   const inv2 = { prs: [pr(10, { depends_on: [11] }), pr(11), pr(12), pr(13), pr(14)], tasks: [] }
   const au2 = { 10: { ...audit, head_sha: 'sha10' }, 11: { ...audit, head_sha: 'sha11' }, 12: { ...audit, head_sha: 'sha12' },
-    13: { ...audit, head_sha: 'sha13', ready_exit: 1, blocks: ['mergeable is CONFLICTING'] },
-    14: { ...audit, head_sha: 'sha14', ready_exit: 1, blocks: ['missing required approval'], human_gate: 'alice: approve #14' } }
+    13: { ...audit, head_sha: 'sha13', ready_exit: 1, blocks: [{ reason: 'mergeable is CONFLICTING', human_only: false }] },
+    14: { ...audit, head_sha: 'sha14', ready_exit: 1, blocks: [{ reason: 'missing required approval', human_only: true }, { reason: 'lint fails', human_only: false }], human_gate: 'alice: approve #14' } }
   const rf2 = { 10: { refuted: false, status: 'supported', evidence: 'ok' }, 11: { refuted: false, status: 'supported', evidence: 'ok' },
     12: { refuted: true, status: 'supported', evidence: 'contradictory' } }
   const r2 = await run('coord-sweep.js', { repo: 'o/r' }, label => label === 'discover' ? inv2
@@ -119,6 +119,8 @@ for (const f of files) {
   t(has2('investigate-ready', 12) && !has2('merge-candidate', 12), 'sweep: refuted=true with status=supported is investigated, never merged')
   t(has2('resolve-blocker', 13), 'sweep: a NOT READY PR with only blockers gets a resolve-blocker action')
   t(has2('report-human-gate', 14), 'sweep: a human gate is reported')
+  const r14 = r2.out.actions.filter(a => a.pr === 14 && a.kind === 'resolve-blocker').map(a => a.why)
+  t(JSON.stringify(r14) === JSON.stringify(['lint fails']), 'sweep: a human-only blocker is reported, never tasked; other blockers still route', JSON.stringify(r14))
 
   // Second review round: a targeted sweep that omits the open parent, and a skeptic that returns nothing.
   const inv3 = { prs: [pr(21, { depends_on: [20] }), pr(22)], tasks: [] }

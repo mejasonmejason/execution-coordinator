@@ -59,7 +59,17 @@ const AUDIT = {
   properties: {
     head_sha: { type: 'string' },
     ready_exit: { type: 'integer', description: 'exit code of ready.sh: 0 READY, 1 NOT READY, 3 unreadable' },
-    blocks: { type: 'array', items: { type: 'string' } },
+    blocks: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          reason: { type: 'string' },
+          human_only: { type: 'boolean', description: 'true when only a named person can clear it: a missing required approval, a compliance or change-management check, a deploy approval' },
+        },
+        required: ['reason', 'human_only'],
+      },
+    },
     action_rows: { type: 'array', items: { type: 'string' }, description: 'pr-threads.sh ACTION rows: who owes what' },
     failing_checks: { type: 'array', items: { type: 'string' } },
     human_gate: { type: 'string', description: 'named person and decision, or "none"' },
@@ -92,7 +102,8 @@ const audited = await pipeline(
   pr => agent(
     `Audit PR ${pr.url} at head ${pr.head_sha}. Run: bash ${DIR}/scripts/pr-threads.sh ${pr.url} and ` +
     `bash ${DIR}/scripts/ready.sh ${pr.url} --sha ${pr.head_sha}. Read the exit code of ready.sh itself, never through a pipe. ` +
-    'Read the failing check diagnostics, not just their names. ' + RULE,
+    'Read the failing check diagnostics, not just their names. Mark each BLOCK human_only when only a named person can ' +
+    'clear it (SKILL.md: a missing required approval is a human gate, reported and never tasked). ' + RULE,
     { label: `audit:#${pr.number}`, phase: 'Audit', schema: AUDIT }),
   (audit, pr) => {
     if (!audit || audit.ready_exit !== 0) return { pr, audit, refute: null }
@@ -126,9 +137,12 @@ for (const r of rows) {
   if (pr.task === 'none') actions.push({ pr: pr.number, kind: 'create-task', why: 'open PR with no task' })
   for (const a of audit.action_rows) actions.push({ pr: pr.number, kind: 'route-to-owner', why: a, owner: pr.owner })
   for (const c of audit.failing_checks) actions.push({ pr: pr.number, kind: 'diagnose-check', why: c, owner: pr.owner })
-  if (audit.human_gate && audit.human_gate !== 'none') actions.push({ pr: pr.number, kind: 'report-human-gate', why: audit.human_gate })
+  // Human-only blockers are reported, never tasked to the owner (SKILL.md READY rule); the rest route to the owner.
+  const humanBlocks = audit.blocks.filter(b => b.human_only).map(b => b.reason)
+  const gates = [audit.human_gate, ...humanBlocks].filter(g => g && g !== 'none')
+  if (gates.length) actions.push({ pr: pr.number, kind: 'report-human-gate', why: gates.join('; ') })
   if (audit.ready_exit === 1) {
-    for (const b of audit.blocks) actions.push({ pr: pr.number, kind: 'resolve-blocker', why: b, owner: pr.owner })
+    for (const b of audit.blocks.filter(x => !x.human_only)) actions.push({ pr: pr.number, kind: 'resolve-blocker', why: b.reason, owner: pr.owner })
   }
   if (readyNums.has(pr.number)) {
     const below = pr.depends_on
