@@ -169,7 +169,7 @@ for (const f of files) {
     if (label.startsWith('skeptic:')) {
       const items = JSON.parse(prompt.slice(prompt.indexOf('[')))
       skepticInputs[label] = items.map(i => i.url)
-      return { verdicts: items.map(i => verdict(i.url)) }
+      return { verdicts: items.map(i => ({ ...verdict(i.url), key: i.key })) }
     }
     if (label === 'proposer') return { headline: 'h', learned: [], proposals: [], for_work_agents: [] }
     if (label === 'critic') return 'none'
@@ -210,7 +210,7 @@ for (const f of files) {
     if (label.startsWith('scout:')) return { reachable: true, findings: [] }
     if (label.startsWith('skeptic:')) {
       const items = JSON.parse(prompt.slice(prompt.indexOf('[')))
-      return { verdicts: items.map(i => ({ url: i.url, keep: true, reason: 'r', novelty: 'new', impact: 'high' })) }
+      return { verdicts: items.map(i => ({ key: i.key, url: i.url, keep: i.date !== '2026-12-01', reason: 'r', novelty: 'new', impact: 'high' })) }
     }
     return stub(label, prompt)
   }
@@ -220,6 +220,12 @@ for (const f of files) {
   t(JSON.stringify(m1.out.seen_keys) === JSON.stringify([cl + '@2026-12-02']), 'learning: the graph returns url@date keys to record')
   const m2 = await run('learning-loop.js', { seen: [cl + '@2026-12-02', cl + '@2026-11-25', cl + '#old'] }, clStub)
   t(m2.out.findings.length === 0, 'learning: the same dated entry is not reported twice')
+  // Review round 6: verdicts are matched by key, so a rejected entry at a confirmed URL stays rejected.
+  clScout.findings.push(f(cl, { date: '2026-12-01' }))
+  const m3 = await run('learning-loop.js', { seen: [] }, clStub)
+  const m3dates = m3.out.findings.filter(x => x.url === cl).map(x => x.date).sort()
+  t(!m3dates.includes('2026-12-01') && m3dates.includes('2026-12-02'), 'learning: a rejected entry at a confirmed URL is not reported', JSON.stringify(m3dates))
+  clScout.findings.pop()
 
   const empty = await run('learning-loop.js', { seen: [] }, label => (label.startsWith('scout:') ? { reachable: true, findings: [] } : stub(label, '')))
   t(empty.out.report === null && !empty.calls.some(c => ['proposer', 'critic'].includes(c.opts.label)), 'learning: no findings = no proposer, no critic')

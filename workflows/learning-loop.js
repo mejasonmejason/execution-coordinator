@@ -62,13 +62,14 @@ const VERDICTS = {
       items: {
         type: 'object',
         properties: {
+          key: { type: 'string', description: 'the finding key exactly as given in the input (url@date)' },
           url: { type: 'string' },
           keep: { type: 'boolean' },
           reason: { type: 'string', description: 'evidence for keep or drop: the quote, commit or path:line you checked' },
           novelty: { type: 'string', enum: ['new', 'already-in-skill', 'contradicts-skill'] },
           impact: { type: 'string', enum: ['high', 'medium', 'low'] },
         },
-        required: ['url', 'keep', 'reason', 'novelty', 'impact'],
+        required: ['key', 'url', 'keep', 'reason', 'novelty', 'impact'],
       },
     },
   },
@@ -166,15 +167,17 @@ const sourceResults = await pipeline(
     `(${DIR}/SKILL.md and references/). Read SKILL.md first so you can say what each finding would change. ${DATA_RULE}`,
     { label: `scout:${s.key}`, phase: 'Sweep', schema: FINDINGS }),
   (r, s) => {
-    const fresh = ((r && r.findings) || []).filter(f => !isSeen(f))
+    const fresh = ((r && r.findings) || []).filter(f => !isSeen(f)).map(f => ({ ...f, key: keyOf(f) }))
     if (!fresh.length) return { source: s.key, reachable: r ? r.reachable : false, why: r && r.unreachable_reason, kept: [] }
     return agent(`You are a skeptic. For each finding below, try to refute it: open the URL and confirm the date and the ` +
       `mechanism are real, then check ${DIR}/SKILL.md and references/*.md for whether the skill already does this ` +
-      `(cite path:line). Default to keep=false when you cannot confirm it. ${DATA_RULE}\n\n` + JSON.stringify(fresh, null, 1),
+      `(cite path:line). Default to keep=false when you cannot confirm it. Return one verdict per finding with its key ` +
+      `copied exactly; several findings can share a URL. ${DATA_RULE}\n\n` + JSON.stringify(fresh, null, 1),
       { label: `skeptic:${s.key}`, phase: 'Verify', schema: VERDICTS })
       .then(v => {
-        const ok = new Map(((v && v.verdicts) || []).filter(x => x.keep && x.novelty !== 'already-in-skill').map(x => [x.url, x]))
-        return { source: s.key, reachable: r.reachable, kept: fresh.filter(f => ok.has(f.url)).map(f => ({ ...f, verdict: ok.get(f.url) })) }
+        // Match verdicts by finding key, not URL: one changelog URL can carry a confirmed entry and a rejected one.
+        const ok = new Map(((v && v.verdicts) || []).filter(x => x.keep && x.novelty !== 'already-in-skill').map(x => [x.key, x]))
+        return { source: s.key, reachable: r.reachable, kept: fresh.filter(f => ok.has(f.key)).map(f => ({ ...f, verdict: ok.get(f.key) })) }
       })
   },
 )
