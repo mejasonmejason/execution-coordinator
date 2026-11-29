@@ -204,7 +204,7 @@ for (const f of files) {
 
   // Review round 5: a changelog URL is mutable, so identity is url@date.
   const cl = 'https://example.com/CHANGELOG.md'
-  const clScout = { reachable: true, findings: [f(cl, { date: '2026-12-02' }), f(cl + '#old', { date: '2026-11-25' })] }
+  const clScout = { reachable: true, findings: [f(cl, { date: '2026-12-02' }), f(cl, { date: '2026-11-25' }), f(cl + '#old', { date: '2026-11-25' })] }
   const clStub = (label, prompt) => {
     if (label === 'scout:claude-code-releases') return clScout
     if (label.startsWith('scout:')) return { reachable: true, findings: [] }
@@ -216,9 +216,9 @@ for (const f of files) {
   }
   const m1 = await run('learning-loop.js', { seen: [cl + '@2026-11-25', cl + '#old'] }, clStub)
   t(m1.out.findings.length === 1 && m1.out.findings[0].date === '2026-12-02',
-    'learning: a new dated entry at a seen changelog URL is reported; a legacy plain URL stays seen')
+    'learning: at a changelog URL only the new dated entry is reported; the seen entry and a legacy plain URL stay seen')
   t(JSON.stringify(m1.out.seen_keys) === JSON.stringify([cl + '@2026-12-02']), 'learning: the graph returns url@date keys to record')
-  const m2 = await run('learning-loop.js', { seen: [cl + '@2026-12-02', cl + '#old'] }, clStub)
+  const m2 = await run('learning-loop.js', { seen: [cl + '@2026-12-02', cl + '@2026-11-25', cl + '#old'] }, clStub)
   t(m2.out.findings.length === 0, 'learning: the same dated entry is not reported twice')
 
   const empty = await run('learning-loop.js', { seen: [] }, label => (label.startsWith('scout:') ? { reachable: true, findings: [] } : stub(label, '')))
