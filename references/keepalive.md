@@ -114,7 +114,7 @@ SKILL.md holds the rule: find and message the live coordinator instead of starti
 
 ## The L2 sweeper
 
-Run one sweeper per project; it acts as the project's one logical owner. It is a scheduled headless CLI run or a GitHub Actions `on: schedule` workflow. Each run reads the skill, the ledger and the backlog, runs the sweep from SKILL.md, nudges idle owners as the keep-alive protocol says, and syncs the ledger mirror. It respects `--busy` leases and never overlaps a previous run, because two sweeps would make conflicting writes.
+Run one sweeper per project; it acts as the project's one logical owner. In a cloud setup it is automation A1 in the automations reference: a scheduled task that runs `workflows/coord-sweep.js`. The cron lines below are the local fallback. It is a scheduled headless CLI run or a GitHub Actions `on: schedule` workflow. Each run reads the skill, the ledger and the backlog, runs the sweep from SKILL.md, nudges idle owners as the keep-alive protocol says, and syncs the ledger mirror. It respects `--busy` leases and never overlaps a previous run, because two sweeps would make conflicting writes.
 
 ```bash
 # crontab -e: weekdays every 10 min, 08:00–18:59
