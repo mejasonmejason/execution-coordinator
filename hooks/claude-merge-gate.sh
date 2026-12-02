@@ -153,7 +153,7 @@ segs=$(jq -rn --arg cmd "$command" --arg host "${GH_HOST:-github.com}" '
 fl='([[:space:]]+-[^[:space:]]*([[:space:]]+[^-[:space:]][^[:space:]]*)?)*'
 mentions() {
   local s=${1//$'\\\n'/}
-  tr '\n' ' ' <<<"$s" | grep -oE "(^|[^[:alnum:]_.-])gh${fl}[[:space:]]+pr${fl}[[:space:]]+merge[[:alnum:]_-]*|pulls/[0-9]+/merge[[:alnum:]_-]*" \
+  tr '\n' ' ' <<<"$s" | grep -oE "(^|[^[:alnum:]_.-])gh${fl}[[:space:]]+pr${fl}[[:space:]]+merge[[:alnum:]_-]*|pulls/[^/[:space:]]+/merge[[:alnum:]_-]*" \
     | grep -cE 'merge$|/merge-async$' || true
 }
 nested=false; sum=0; targets=""

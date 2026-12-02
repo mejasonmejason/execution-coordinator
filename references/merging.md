@@ -44,7 +44,7 @@ It warns on failing non-required checks, deleted tests, changed CI, test or lint
 
 The gate checks a merge only when the merge is its own top-level command, optionally after variable assignments or `env`. It blocks nested forms (`$(...)`, backticks, subshells, `bash -c`, `eval`, `xargs`), `command`/`time`/`sudo` prefixes and merge text inside the arguments of another command, and no override applies to them.
 
-The gate reads command text; it does not run a shell parser. Two limits follow. It over-blocks: any unquoted `(` or backtick anywhere in the command (even in an unrelated earlier command) makes it refuse a merge in the same command, so run the merge as its own tool call. It also under-blocks obfuscated forms: quote-splitting inside the endpoint (`mer"ge"`), ANSI-C quoting (`$'pr'`), a merge built from variables, and a nested override inside braces or control-flow bodies (`{ ...; }`, `if`, `for`) can pass. It guards against honest mistakes, not against an agent set on getting around it; rule 11 (a denial is not unavailability) is the control for that.
+The gate reads command text; it does not parse a shell. It over-blocks: any unquoted `(` or backtick anywhere in the command (even in an unrelated earlier command) makes it refuse a merge in the same command, so run the merge as its own tool call. It under-blocks obfuscated forms: quote-splitting inside the endpoint (`mer"ge"`), ANSI-C quoting (`$'pr'`), a merge built from variables, and a nested override inside braces or control-flow bodies. It guards against honest mistakes; rule 11 (a denial is not unavailability) controls the rest.
 
 Override only a blocker you have verified is wrong; an unreadable result (exit 3) is missing evidence, so fix its cause, or retry later if it is transient, instead: prefix the command with `COORD_READY_OVERRIDE="<reason>"`. The override is logged in `.coordinator/overrides.log`. Disclose it in your next report, because an undisclosed override hides a skipped gate.
 
@@ -52,15 +52,17 @@ Override only a blocker you have verified is wrong; an unreadable result (exit 3
 
 Request human review last, because reviewers pinged while the PR still changes start to mute it. Keep the PR in draft while iterating. Mark it ready and request reviewers only when everything else is done: acceptance review passed, every comment answered, required CI green, and the change verified in dev, and in staging when the repo deploys there before merge. A push that changes behavior after the request repeats that verification.
 
-On a stack, prepare PRs for review bottom-up. Mark a PR ready or request its reviewers only after every PR below it is green on its current head, has its verification posted on the PR, is out of draft and has reviewers. A green upper PR waits, and its status names the lower PR it waits on. Reviewers who get an upper PR before its base review a diff they cannot judge yet, and they lose track of where to start. The stack owner keeps this order even when several executors work on one stack.
+**Capacity.** Per repo, keep at most 5 of our ready (non-draft) PRs awaiting review; Count them per repo and flag repos over 5 (advisory). Over 5, land or close one before marking another ready. Each coordinator names one landing priority and queues the rest.
 
-1. **Pick at least two reviewers, always,** even when the repo needs one approval, because one reviewer is a single point of delay. Each must be able to approve the changed paths: a CODEOWNERS entry for those paths (a team entry covers its members) or the repo's required-review rule. Rank the eligible people by who last changed or reviewed those files (`git log` and `git blame` on the changed lines, recent reviews on PRs that touched them). Skip anyone out of office. A top author who cannot approve those paths may be added as an extra, never in place of an approver, because their approval does not satisfy the gate. If only one person can approve, request them and record that.
-2. **Ask once, clearly.** With the request, post one PR comment that mentions the reviewers and gives the change, the risk, the evidence and what to look at.
-3. **Nudge on a schedule.** No review 24 hours after the request: nudge once, saying what changed since. After that, nudge once each working day. Send a nudge only while the PR is READY apart from approvals on its current head; otherwise fix that first. Mention only the reviewers whose approval the current head still needs, because re-pinging someone who already approved teaches them to ignore the next ping.
+On a stack, prepare PRs for review bottom-up. Mark a PR ready or request its reviewers only after every PR below it is green on its current head, has its verification posted on the PR, is out of draft and has reviewers. A green upper PR waits, and its status names the lower PR it waits on. Reviewers of an upper PR cannot judge its diff before its base. The stack owner keeps this order even when several executors work on one stack.
+
+1. **Pick at least two reviewers, always,** even when the repo needs one approval, because one reviewer is a single point of delay. Each must be a person who can approve the changed paths: a CODEOWNERS entry for those paths or the repo's required-review rule. Never tag a group (`@org/team`, a Slack usergroup), because it reaches nobody in particular. For a team or usergroup, resolve its members and pick the top 1-2 by recent commits, reviews and CODEOWNERS on the changed files, with evidence. Skip anyone out of office. A top author who cannot approve those paths may be an extra, never in place of an approver, since their approval cannot satisfy the gate. If only one person can approve, request them and record that.
+2. **Ask once, clearly.** With the request, post one PR comment that mentions those people and gives the change, the risk, the evidence and what to look at.
+3. **Wait; never bump.** A review request already sent is never bumped, nudged, re-pinged or retracted (the user, 2026-11-17). Fix what blocks the PR, keep the description current, and wait for feedback or a stated block. Only the user decides on an escalation.
 4. PR review requests and PR comments are part of driving the PR. Chat messages to reviewers follow the user's chat rule.
-5. Record each request on the task with why each reviewer was picked (the CODEOWNERS entry, the commits or reviews on those paths), and record each nudge.
+5. Record each request on the task with why each reviewer was picked (the CODEOWNERS entry, the commits or reviews on those paths).
 
-If a reviewer is overdue, overloaded or out of office, ask another eligible approver. Assign other ready work during review waits, so executors do not idle.
+Assign other ready work during review waits, so executors do not idle.
 
 ## Stack invariants
 
@@ -85,7 +87,7 @@ When batch checks fail, isolate the culprit by queue bisection or subset runs. R
 
 ## Post-merge and queue checks
 
-- A queued merge or enabled auto-merge is not a merge. Report a PR merged, run the post-merge checks and retire its executor only after the PR shows merged with a merge commit.
+- Merged, deployed, rolled out and adopted are four states. Report each with its own evidence (merge commit; deploy record; running revision or metric; real traffic or consumer use), never inferred from another. A started rollout is not adoption; a queued merge, enabled auto-merge or accepted launch is not completion. Retire the executor only after the PR shows merged with a merge commit.
 - Before you touch the next PR, confirm the merged commits are on trunk. Before the next merge into a base, confirm the merge commit is there and the base CI is green. Red or unknown base CI stops all merges and becomes the top task, because every later merge would build on a broken base.
 - Regularly reconcile actual merges against the recorded READY verdicts and overrides. A merge of ours with no passing READY at its merged head and no logged override is an anomaly; record it as a lesson.
 - Before acting on a queue dequeue or failure event, compare the event's SHA with the current PR head, because the event may describe an older head.

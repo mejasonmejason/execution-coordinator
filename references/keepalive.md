@@ -66,8 +66,8 @@ In a Claude Code cloud session, also mirror the status to the ledger and use the
    - Include every open user question.
    - A held reply needs a draft or a thread link.
 6. One owner per status file, and one executor per worktree. Only the owner of a member repo writes that repo's status. `scripts/status.sh` refuses non-git directories and `$HOME`.
-   A nudge that quotes another session's status text means two sessions share a worktree and the nudge was misrouted. Do not answer "no change" to every nudge: one such file drew 55 nudges and 15 idle flags in 4 hours. Find the session that writes the file from the ledger and its recent writes, not from titles or the recorded owner, which can be a stale claim. Message it, name the file, ask it to set the true state (`waiting` or `human-gate`), and end the turn; relay again at the next nudge instead of going silent. Never edit or claim its file.
-   The sweeper follows the same rule. It sends a status file's nudges to the coordinator session that writes the file, never to an executor that only shares the worktree, and it names the file in the message. A nudge is not a takeover: the sweeper never claims a file whose owner was active in the last 30 minutes. Only that much silence, or an explicit arm by the new owner, transfers it.
+   A nudge quoting another session's status text means two sessions share a worktree and it was misrouted. Find the writer from the ledger and its recent writes, not from titles or the recorded owner (possibly a stale claim). Message it with the file name, ask it to set the true state (`waiting` or `human-gate`), and end the turn. Never edit or claim its file, and never answer "no change" to every nudge (one file drew 55 nudges and 15 idle flags in 4 hours).
+   The sweeper sends a file's nudges to the coordinator session that writes it, never to an executor sharing the worktree, and names the file. A nudge is not a takeover: it never claims a file whose owner was active in the last 30 minutes. Only that much silence, or an explicit arm by the new owner, transfers it.
 7. Before a scheduled gap or quiet hours, set `waiting` with a precise next action.
 8. A step that needs the human in a browser (a device or one-time code, SSO or MFA approval, an OAuth consent page, a page they must click) runs in the foreground of the session that needs it. Never hide it: no wrapper that answers prompts for them, no output sent only to a temp file. As soon as the code or URL appears, notify the human with the code, the URL and the reason, and make the notification open that session. Then stop, ask there, and set `human-gate`. Resume only after they answer or the step completes. If the code expires, rerun and ask again. Never relay a code through another session or a chat channel.
    Credentials are not a decision (see below): first run the tool's own non-interactive login and retry. Ask the human only when that login itself needs them.
@@ -81,9 +81,9 @@ Every workstream has exactly one open milestone with a date at most 5 working da
 
 1. **Two dates per milestone.** Most execution finishes the same or the next working day; review and approval waits push work out. Give each milestone a build date (same or next working day) and a review date (build date plus the measured review wait). Measure the wait from history: review request to first approval on the repo's recent merged PRs, median and 80th percentile, per repo when it has 5 or more samples, otherwise per organization or overall. Use the 80th percentile and recheck it weekly. A guessed wait is not a plan.
 2. **Real start.** Date a new milestone from the work's real start (first task, first PR, first session), not from today. Work already past a reasonable date counts as slipped once, with the reason.
-3. **Gates.** Anything waiting on another person is a gate with that person named and a `since` date. A review gate starts at the review request, not at PR open. A green, verified PR with no reviewers requested is our slip, not the reviewer's.
+3. **Gates.** Anything waiting on another person is a gate with that person named and a `since` date. A review gate starts at the review request, not at PR open. A green, verified PR with no reviewers requested is our slip, not the reviewer's: name it as ours in the gate text, even while it waits on the user's pass.
 4. **Slip rule.** When the date passes undone, re-plan the same turn: a new date with a reason (one slip) or a smaller scope. Never move a passed date silently. A second slip on one milestone goes to the top of the user's next plan with a recommendation: drop, hand off or escalate.
-5. **Gate default.** A decision waiting on the user more than 2 working days proceeds on your recommended default unless the user objects, in non-production environments only. Never merge, deploy to or change production, send chat, write shared configuration or do anything irreversible on a default. Log each default with the gate, what you did, the environment and how to undo it, and show it in the user's next plan so they can reverse it.
+5. **Gate default.** Score every decision for the user by risk, not age, before you wait on it. Low risk: take your recommended default now. That covers dev and staging, code and PRs you own, and approval asks the user pre-approved; in production, only work the user already reviewed and merged, or a write that needs a separate approval anyway. High risk stays with the user: merges they did not grant, other chat sends, unreviewed production changes, anything irreversible, and anything they are personally accountable for. When unsure, treat it as high. Log each default with the gate, what you did, the environment and how to undo it, and show it in the user's next plan so they can reverse it.
 6. **Done.** Close a milestone only with evidence, then date the next one in the chain before the turn ends.
 
 ## Decision issues
@@ -221,16 +221,9 @@ Next coordinator action: <...>
 - Lead with what changed. Keep the full sweep inventory below it.
 - State whether each owner is active or inactive, with an `as_of` time.
 - Mark items you did not re-check as stale, with their last-checked time.
-- Link every piece of evidence (PRs, threads, checks, tasks, docs, deploys, runs, sessions) descriptively, with a real URL.
 - Name the running operation of each owner whose state did not change.
 
-A sweep report covers only changes:
-
-- owners (tower, sessions, children, hosted runs, bots) that became idle, errored, or completed with work still open;
-- work newly marked local or hosted;
-- memory-check results for heavy local work.
-
-An unchanged sweep is one line. Give the full roster daily or on request.
+A sweep reports only owners (tower, sessions, children, hosted runs, bots) that became idle, errored or completed with work still open, work newly marked local or hosted, and memory-check results for heavy local work. An unchanged sweep sends nothing to sessions or humans; give the full roster daily or on request.
 
 ## Offboarding
 
