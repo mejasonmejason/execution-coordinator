@@ -127,7 +127,7 @@ A7 runs `workflows/learning-loop.js` once a day: one scout per source (Anthropic
 2. Opens one PR with the report and any `doc-edit` proposals, and one issue per larger proposal. A rule change merges only with a paired eval (`evals/`) that shows no regression, because self-written skill text can score below no skill at all. The loop never merges its own PR.
 3. Emails the report to the addresses its scheduled task names, and only those.
 
-Optional X source. A7 runs in the cloud, so it has no Claude in Chrome tools and cannot read X itself (missed on 2026-11-29, 2026-12-07 and 2026-12-08). The X read is a separate device-bound task, A7x, made in the Claude app like the owner's other browser tasks. A7x tries the Mac mini's Chrome, then the MacBook Pro's. It posts what it read to the inbox issue ([#33](https://github.com/mejasonmejason/execution-coordinator/issues/33)). A7 passes `x_inbox: 33`, and its X scout reads only the owner's marked comments there. Each post then goes through the same skeptic as every other source. When no inbox post exists since the last run, A7 records that and continues, because one device must never stop the loop. A session that does have Chrome tools may pass `x_browser` (one device id or a list, tried in order) to read X directly; that path checks for the tools first, so a cloud task reports "no Claude in Chrome tools" and not "browser offline". Any other source behind a login wall is recorded as unreachable, never worked around.
+Optional X source. A7 runs in the cloud, so it has no Claude in Chrome tools and cannot read X itself (missed on 2026-11-29, 2026-12-07 and 2026-12-08). The X read is a separate device-bound task, A7x, made in the Claude app like the owner's other browser tasks. A7x tries the Mac mini's Chrome, then the MacBook Pro's. It reads the AI topic tab and runs a fixed list of X searches (Latest, last 2 days, a minimum like count), because the tab alone shows only what the timeline picks. It posts what it read to the inbox issue ([#33](https://github.com/mejasonmejason/execution-coordinator/issues/33)). A7 passes `x_inbox: 33`, and its X scout reads only the owner's marked comments there. Each post then goes through the same skeptic as every other source. When no inbox post exists since the last run, A7 records that and continues, because one device must never stop the loop. A session that does have Chrome tools may pass `x_browser` (one device id or a list, tried in order) to read X directly; that path checks for the tools first, so a cloud task reports "no Claude in Chrome tools" and not "browser offline". Any other source behind a login wall is recorded as unreachable, never worked around.
 
 **A7x X reader** (create it in the Claude app on the Mac mini or the MacBook Pro, not with `create_trigger`)
 
@@ -136,15 +136,24 @@ Optional X source. A7 runs in the cloud, so it has no Claude in Chrome tools and
 Browser: before any other Claude in Chrome call, call list_connected_browsers, then select_browser with <Mac mini deviceId>.
 If that fails, select_browser <MacBook Pro deviceId>. If neither is connected, post nothing and send one PushNotification
 saying both browsers are offline, then stop.
-Load the chrome-browser skill. Open https://x.com/home in a new tab and select the AI topic tab. Read about the top 60 posts by
-scrolling; open a thread or linked article only when the post names a concrete technique. READ ONLY: never post, reply,
-like, repost, bookmark, follow, send a message, open settings or click an ad. Close your tab at the end.
+Load the chrome-browser skill. Work in one new tab.
+1. Timeline: open https://x.com/home, select the AI topic tab, and read about the top 60 posts by scrolling.
+2. Search: for each query below, open https://x.com/search?q=<url-encoded query>&f=live and read about the top 20 posts.
+   Replace <2 days ago> with that date (YYYY-MM-DD). Skip a post already read in this run.
+   - "Claude Code" min_faves:20 since:<2 days ago>
+   - (subagents OR "agent orchestration" OR "multi-agent") (Claude OR Anthropic) min_faves:20 since:<2 days ago>
+   - ("agent harness" OR "long-running agents" OR "context engineering") min_faves:20 since:<2 days ago>
+   - ("agent evals" OR "LLM-as-judge" OR "eval harness") agents min_faves:20 since:<2 days ago>
+   - ("Claude skills" OR "Agent SDK" OR "Managed Agents" OR "Claude Code hooks") min_faves:10 since:<2 days ago>
+   - (from:claudeai OR from:AnthropicAI OR from:bcherny) since:<2 days ago>
+Open a thread or linked article only when the post names a concrete technique. READ ONLY: never post, reply, like, repost,
+bookmark, follow, send a message, open settings or click an ad. Close your tab at the end.
 Keep only posts from the last 2 days with a concrete mechanism about agents, Claude, Claude Code, orchestration, evals or
 self-improvement. Skip engagement bait. If X shows a login screen, post a comment saying so and stop.
 Post ONE comment on mejasonmejason/execution-coordinator issue #33 with the GitHub tools. Its first line is exactly
 <!-- x-ai-tab YYYY-MM-DD --> (today, Pacific), then a ```json block: a list of {post_url, date, author, text (at most 400
-characters), linked_url (or null), mechanism (1-2 sentences)}. An empty list is fine. Never include anything from other tabs,
-messages or the account. Finish with one line: how many posts were read and kept.
+characters), linked_url (or null), mechanism (1-2 sentences), found_by ("ai-tab" or the search query)}. An empty list is fine. Never include anything from other tabs,
+messages or the account. Finish with one line: how many posts were read and kept, for the tab and for each query.
 ```
 
 ## Off switches
