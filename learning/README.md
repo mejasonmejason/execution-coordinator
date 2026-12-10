@@ -8,3 +8,4 @@ A report never changes the skill by itself. Proposals become PRs or issues, and 
 |---|---|
 | [2026-11-29](2026-11-29.md) | Prompts to loops to graphs. Workflows are Anthropic's graph primitive. The skill gains an automation kit and this loop. |
 | [2026-11-29 (daily)](2026-11-29-daily.md) | Claude Code Projects threads run no repo hooks, so the merge gate is absent there. First scheduled run; push blocked (repo not in the task's sources). |
+| [2026-12-07](2026-12-07.md) | Issue #1 (stale READY verdicts) still outranks upstream news; Claude Code 2.1.334–2.1.337 add an Interrupt hook, background skills, cron scheduled tasks and REVIEW.md. 8 issues opened. |
