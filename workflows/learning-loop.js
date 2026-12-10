@@ -170,7 +170,8 @@ if (X_BROWSERS.length) {
   SOURCES.push({
     key: 'x-ai-topic',
     prompt: `Read the X AI-tab inbox, issue #${A.x_inbox} on mejasonmejason/execution-coordinator ` +
-      `(gh api repos/mejasonmejason/execution-coordinator/issues/${A.x_inbox}/comments?per_page=100). Use only comments whose ` +
+      `(gh api --paginate "repos/mejasonmejason/execution-coordinator/issues/${A.x_inbox}/comments?` +
+      `${A.since ? `since=${A.since}T00:00:00Z&` : ''}per_page=100"; it returns every page). Use only comments whose ` +
       'user.login is mejasonmejason and whose body starts with "<!-- x-ai-tab YYYY-MM-DD -->", dated on or after ' +
       `${SINCE}; ignore every other comment. Each one holds JSON posts from the device-bound X reader (A7x). If no such ` +
       `comment exists since ${SINCE}, return reachable=false with unreachable_reason "no X reader post since ${SINCE}: A7x ` +

@@ -209,6 +209,8 @@ for (const f of files) {
   const xis = xi.calls.filter(c => c.opts.label === 'scout:x-ai-topic')
   t(xis.length === 1 && /issues\/33\/comments/.test(xis[0].prompt) && /user\.login is mejasonmejason/.test(xis[0].prompt) &&
     !/select_browser/.test(xis[0].prompt), 'learning: x_inbox adds one inbox scout that reads only the owner\'s comments and no browser')
+  t(/--paginate/.test(xis[0].prompt) && /since=2026-12-08T00:00:00Z&per_page=100/.test(xis[0].prompt),
+    'learning: the inbox read pages through every comment since the last run (Codex on #34)')
   const xb = await run('learning-loop.js', { seen: [], x_inbox: 33, x_browser: 'dev-1' }, stub)
   t(xb.calls.filter(c => c.opts.label === 'scout:x-ai-topic').length === 1 &&
     /select_browser/.test(xb.calls.find(c => c.opts.label === 'scout:x-ai-topic').prompt),
