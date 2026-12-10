@@ -198,6 +198,23 @@ for (const f of files) {
     'learning: x_browser adds a read-only X scout bound to that browser')
   t(xr.out.unreachable.some(u => /x-ai-topic: browser offline/.test(u)) && xr.out.report !== null,
     'learning: an offline browser is recorded and the rest of the graph still reports')
+  t(/no Claude in Chrome tools in this session/.test(xs.prompt),
+    'learning: the X scout checks for Chrome tools first, so a cloud task is not reported as "browser offline"')
+
+  // 2026-12-08: a cloud task has no Chrome, so X comes from the device-bound reader (A7x) through an inbox issue.
+  const xm = await run('learning-loop.js', { seen: [], x_browser: ['mini', 'mbp'] }, stub)
+  const xms = xm.calls.find(c => c.opts.label === 'scout:x-ai-topic')
+  t(Boolean(xms) && /deviceId mini, or if that fails deviceId mbp/.test(xms.prompt), 'learning: x_browser tries each browser in order')
+  const xi = await run('learning-loop.js', { seen: [], x_inbox: 33, since: '2026-12-08' }, stub)
+  const xis = xi.calls.filter(c => c.opts.label === 'scout:x-ai-topic')
+  t(xis.length === 1 && /issues\/33\/comments/.test(xis[0].prompt) && /user\.login is mejasonmejason/.test(xis[0].prompt) &&
+    !/select_browser/.test(xis[0].prompt), 'learning: x_inbox adds one inbox scout that reads only the owner\'s comments and no browser')
+  t(/--paginate/.test(xis[0].prompt) && /since=2026-12-08T00:00:00Z&per_page=100/.test(xis[0].prompt),
+    'learning: the inbox read pages through every comment since the last run (Codex on #34)')
+  const xb = await run('learning-loop.js', { seen: [], x_inbox: 33, x_browser: 'dev-1' }, stub)
+  t(xb.calls.filter(c => c.opts.label === 'scout:x-ai-topic').length === 1 &&
+    /select_browser/.test(xb.calls.find(c => c.opts.label === 'scout:x-ai-topic').prompt),
+    'learning: with both, the direct browser read wins and X is scouted once')
 
   const thr = await run('learning-loop.js', { seen: [] }, (label, prompt) => { if (label === 'scout:internal') throw new Error('boom'); return stub(label, prompt) })
   t(thr.out.unreachable.some(u => /internal: scout or skeptic failed/.test(u)), 'learning: a scout that throws is recorded as unreachable')
