@@ -1,6 +1,6 @@
 {
- "last_run": "2026-12-10",
- "last_report": "learning/2026-12-10.md",
+ "last_run": "2026-12-11",
+ "last_report": "learning/2026-12-11.md",
  "seen": [
   "https://arxiv.org/abs/2602.12670",
   "https://arxiv.org/abs/2608.21156",
@@ -22,18 +22,22 @@
   "https://code.claude.com/docs/en/changelog@2026-12-04",
   "https://code.claude.com/docs/en/changelog@2026-12-08",
   "https://code.claude.com/docs/en/changelog@2026-12-09",
+  "https://code.claude.com/docs/en/changelog@2026-12-10",
   "https://code.claude.com/docs/en/claude-projects.md@2026-11-29",
+  "https://code.claude.com/docs/en/claude-projects.md@unknown",
   "https://code.claude.com/docs/en/claude-projects@2026-11-29",
   "https://code.claude.com/docs/en/goal@2026-11-29",
   "https://code.claude.com/docs/en/plugin-evals.md@2026-12-03",
   "https://code.claude.com/docs/en/plugin-evals@2026-11-29",
   "https://code.claude.com/docs/en/routines.md@2026-12-07",
   "https://code.claude.com/docs/en/routines@2026-11-29",
+  "https://code.claude.com/docs/en/workflows.md@unknown",
   "https://code.claude.com/docs/en/workflows@2026-11-29",
   "https://dev.to/jackm-singularity/ai-coding-agent-merge-queue-ship-parallel-changes-without-hidden-conflicts-46c1",
   "https://gist.github.com/CrimsonGlory/ec2206c976f5d0527b7b432f4b9cc33f",
   "https://github.com/anthropics/claude-cookbooks/tree/main/managed_agents@2026-11-29",
   "https://github.com/anthropics/claude-plugins-official/commit/4f1a475@2026-12-09",
+  "https://github.com/anthropics/claude-plugins-official/commit/52e745d@2026-12-10",
   "https://github.com/anthropics/claude-plugins-official/commit/761a93d46638340c9df6a73b46aa3c9826a2213d@2026-11-30",
   "https://github.com/anthropics/claude-plugins-official/commit/7d0054d@2026-12-07",
   "https://github.com/anthropics/claude-plugins-official/commit/97d4867@2026-12-08",
@@ -59,6 +63,7 @@
   "https://github.com/mejasonmejason/execution-coordinator/pull/28@2026-12-07",
   "https://github.com/mejasonmejason/execution-coordinator/pull/32@2026-12-08",
   "https://github.com/mejasonmejason/execution-coordinator/pull/34@2026-12-09",
+  "https://github.com/mejasonmejason/execution-coordinator/pull/42@2026-12-10",
   "https://mer.vin/2026/07/claude-graph-engineering-14-step-roadmap-for-dynamic-workflows-and-subagent-fleets/",
   "https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md@2026-11-25",
   "https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md@2026-12-01",
@@ -66,6 +71,7 @@
   "https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md@2026-12-04",
   "https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md@2026-12-07",
   "https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md@2026-12-08",
+  "https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md@2026-12-10",
   "https://todatabeyond.substack.com/p/loops-vs-graphs-for-ai-coding-agents",
   "https://www.aibuilderclub.com/blog/graph-engineering-with-claude-code",
   "https://www.anthropic.com/research/building-c-compiler",
@@ -82,9 +88,9 @@
  ],
  "unreachable": {
   "https://x.com/mentalium_/status/2124177042778321182": "HTTP 402 login wall (2026-11-29)",
-  "x-ai-topic": "no X reader post in inbox #33 since 2026-12-09 (2026-12-10; first run on the A7x path). Earlier: no Claude in Chrome tools in the cloud session (2026-11-29, 2026-12-07, 2026-12-08, 2026-12-09)",
-  "trigger-health": "list_triggers not available in the scheduled session (2026-12-07, 2026-12-08, 2026-12-09, 2026-12-10)",
-  "github-commit-pages": "HTTP 403 via session proxy for github.com commit pages (2026-12-10); read raw main instead"
+  "x-ai-topic": "no X reader post in inbox #33 since 2026-12-10 (2026-12-10, 2026-12-11; issue #33 has no comments at all). Earlier: no Claude in Chrome tools in the cloud session (2026-11-29, 2026-12-07, 2026-12-08, 2026-12-09)",
+  "trigger-health": "list_triggers not available in the scheduled session (2026-12-07, 2026-12-08, 2026-12-09, 2026-12-10, 2026-12-11)",
+  "github-commit-pages": "HTTP 403 via session proxy for github.com commit pages and api.github.com for other repos (2026-12-10, 2026-12-11); skeptic nodes read them, this session could not"
  },
  "note": "seen holds finding keys url@YYYY-MM-DD (the date of the item itself). A plain URL is permanently seen. Changelogs, docs and repo trees are keyed by date so later entries at the same URL are still reported."
 }
