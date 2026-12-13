@@ -655,10 +655,31 @@ echo "[{\"state\":\"CHANGES_REQUESTED\",\"user\":{\"login\":\"rev\"},\"submitted
 has "$out" "older than the review changes_requested by rev at $(later sr)" "stale: the refusal names the newer review"
 has "$out" "run bash scripts/ready.sh --key sr first" "stale: the refusal says to re-run READY"
 has "$(cat "$STUB_DIR/calls.log")" "repos/o/r/commits/$H/check-runs" "stale: acceptance reads the check runs of the PR head"
-echo "[{\"state\":\"APPROVED\",\"user\":{\"login\":\"rev\"},\"submitted_at\":\"$(later sr)\"}]" > "$STUB_DIR/reviews.json"
-acc sr; t $? 4 "stale: accepted refused after any review newer than READY, approvals too"
+echo "[{\"state\":\"DISMISSED\",\"user\":{\"login\":\"rev\"},\"submitted_at\":\"$(later sr)\"}]" > "$STUB_DIR/reviews.json"
+acc sr; t $? 4 "stale: accepted refused after a review dismissed after READY"
 echo "[{\"state\":\"PENDING\",\"user\":{\"login\":\"rev\"},\"submitted_at\":\"$(later sr)\"}]" > "$STUB_DIR/reviews.json"
 acc sr; t $? 0 "stale: a pending (unsubmitted) review does not count"
+# The usual order is READY, then an approval, then the merge; on a merged PR READY keeps the old verdict (Codex on #49).
+fixtures; echo '[]' > "$STUB_DIR/files.json"
+"$st" dispatch sa --pr "$U" --paths "$ALL" >/dev/null; "$ready" --key sa >/dev/null
+echo "[{\"state\":\"APPROVED\",\"user\":{\"login\":\"rev\"},\"submitted_at\":\"$(later sa)\"}]" > "$STUB_DIR/reviews.json"
+setj pr.json '.state = "closed" | .merged = true'; "$ready" --key sa >/dev/null 2>&1
+acc sa; t $? 0 "stale: an approval after READY, then a merge, is accepted"
+fixtures; echo '[]' > "$STUB_DIR/files.json"
+"$st" dispatch sm --pr "$U" --paths "$ALL" >/dev/null; "$ready" --key sm >/dev/null
+echo "[{\"state\":\"CHANGES_REQUESTED\",\"user\":{\"login\":\"rev\"},\"submitted_at\":\"$(later sm)\"}]" > "$STUB_DIR/reviews.json"
+setj pr.json '.state = "closed" | .merged = true'; "$ready" --key sm >/dev/null 2>&1
+acc sm; t $? 4 "stale: changes requested after READY, then a merge, is still refused after a post-merge READY"
+fixtures; echo '[]' > "$STUB_DIR/files.json"
+"$st" dispatch sg --pr "$U" --paths "$ALL" >/dev/null; "$ready" --key sg >/dev/null
+setj runs.json ".check_runs[0].completed_at = \"$(later sg)\""
+echo "{\"statuses\":[{\"context\":\"deploy\",\"state\":\"success\",\"updated_at\":\"$(later sg)\"}]}" > "$STUB_DIR/status.json"
+acc sg; t $? 0 "stale: a green re-run and a success status after READY do not block"
+setj runs.json ".check_runs[0].status = \"in_progress\" | .check_runs[0].conclusion = null | .check_runs[0].started_at = \"$(later sg)\""
+"$st" dispatch sg --state awaiting-acceptance >/dev/null 2>&1
+out=$("$st" dispatch sg --state accepted 2>&1); t $? 4 "stale: a check re-run still running after READY is refused"
+has "$out" "check build in_progress" "stale: the refusal names the running check"
+fixtures; echo '[]' > "$STUB_DIR/files.json"
 "$st" dispatch se --pr "$U" --paths "$ALL" >/dev/null; "$ready" --key se >/dev/null
 echo "[{\"state\":\"COMMENTED\",\"user\":{\"login\":\"rev\"},\"submitted_at\":\"$(vat se)\"}]" > "$STUB_DIR/reviews.json"
 acc se; t $? 0 "stale: a review in the same second as READY does not count"
