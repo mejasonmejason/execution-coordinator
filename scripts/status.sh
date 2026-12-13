@@ -162,18 +162,42 @@ case "${1:-}" in
           elif $v.blockers != [] then "has a READY verdict with blockers"
           elif $v.key != $k then "has a READY verdict recorded for another dispatch"
           elif (.pr | prkey) == null then "has no PR"
+          elif ((.paths // []) | length) == 0 then "has no --paths scope, so READY checked no scope; set --paths"
+          elif ($v.at | type) != "string" or ($v.at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$") | not)
+            then "has a READY verdict with no check time"
+          elif ($v.base | type) != "string" or $v.base == "" then "has a READY verdict that does not record the PR base"
           elif bind != [($v.pr | prkey), (($v.paths // []) | unique), ($v.run // null)]
             then "has a READY verdict for another PR, --paths scope or run"
           else "" end' <<<"$rec")
       [ -z "$why" ] || refuse "$why$rerun"
       read -r h o r n <<<"$(jq -r --arg gh "${GH_HOST:-github.com}" "$lib"' .pr | prkey' <<<"$rec")"
       # One REST read. A merged PR keeps its last head in head.sha, so a verdict taken before the merge still binds.
-      cur=$(gh api --hostname "$h" "repos/$o/$r/pulls/$n" --jq '"\(.head.sha) \(.state) \(.merged)"' 2>/dev/null) || cur=""
-      read -r csha cstate cmerged <<<"$cur"
+      cur=$(gh api --hostname "$h" "repos/$o/$r/pulls/$n" --jq '"\(.head.sha) \(.state) \(.merged) \(.base.ref)"' 2>/dev/null) || cur=""
+      read -r csha cstate cmerged cbase <<<"$cur"
       [[ "${csha:-}" =~ ^[0-9a-f]{40}$ ]] \
         || refuse "cannot confirm the PR head: gh could not read $h/$o/$r#$n; fix gh access (auth, host or network) and retry"
       [ "$cstate" != "closed" ] || [ "$cmerged" = "true" ] || refuse "PR is closed without merging"
       [ "$csha" = "$(jq -r '.ready.head' <<<"$rec")" ] || refuse "PR head moved to ${csha:0:9} after READY$rerun"
+      vbase=$(jq -r '.ready.base' <<<"$rec")
+      [ "${cbase:-}" = "$vbase" ] || refuse "PR base changed from $vbase to ${cbase:-unknown} after READY$rerun"
+      # A verdict has no age limit on its own (#1): a review, check or status that lands on the same head after READY
+      # can turn it. Refuse when any of them is newer than the verdict. Every read fails closed.
+      vat=$(jq -r '.ready.at' <<<"$rec")
+      ev=$( { gh api --hostname "$h" --paginate "repos/$o/$r/pulls/$n/reviews?per_page=100" \
+                --jq '.[] | select(.state != "PENDING") | "review \(.state | ascii_downcase) by \(.user.login // "unknown") \(.submitted_at // "")"' \
+              || echo "FAIL reviews"
+            gh api --hostname "$h" --paginate "repos/$o/$r/commits/$csha/check-runs?per_page=100" \
+                --jq '.check_runs[] | "check \(.name) \(.status) \([.completed_at, .started_at] | map(select(. != null)) | max // "")"' \
+              || echo "FAIL check runs"
+            gh api --hostname "$h" "repos/$o/$r/commits/$csha/status" \
+                --jq '.statuses[] | "status \(.context) \(.state) \(.updated_at // "")"' \
+              || echo "FAIL statuses"; } 2>/dev/null)
+      fails=$(awk '$1 == "FAIL" { sub(/^FAIL /, ""); printf "%s%s", (n++ ? ", " : ""), $0 }' <<<"$ev")
+      [ -z "$fails" ] || refuse "cannot confirm nothing changed after READY: gh could not read the $fails of $h/$o/$r#$n; fix gh access and retry"
+      # GitHub stamps every submitted review, check run and status; a line with no time is skipped, not guessed.
+      newer=$(awk -v at="$vat" '$1 != "FAIL" && length($NF) == 20 && $NF ~ /^[0-9]+-[0-9]+-[0-9]+T[0-9]+:[0-9]+:[0-9]+Z$/ && $NF > at' <<<"$ev" \
+        | awk '{ print $NF "\t" $0 }' | sort | tail -n 1 | cut -f2-)
+      [ -z "$newer" ] || refuse "has a READY verdict from $vat, older than the ${newer% *} at ${newer##* }$rerun"
     fi
     # Compare-and-swap: write only if the record is still the one read above.
     write --arg k "$key" --argjson prev "${prev:-null}" --argjson rec "$rec" '

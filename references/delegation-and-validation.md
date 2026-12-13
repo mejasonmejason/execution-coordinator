@@ -39,7 +39,7 @@ bash scripts/status.sh dispatch <key> --state awaiting-acceptance --pr <url>   #
 
 The first form records the branch and the worktree `HEAD` as `base_sha`. `ready.sh --key` reads the PR, owned paths and base from this record, so set `--pr` before acceptance.
 
-A `ready.sh --key` run stores a local verdict for that dispatch key. The verdict records the PR, its head, the `--paths` scope, the run id and the `--allow-pending` flag.
+A `ready.sh --key` run stores a local verdict for that dispatch key. The verdict records the PR, its head, its base branch, the `--paths` scope, the run id, the `--allow-pending` flag and the time of the check.
 
 `status.sh` refuses `--state accepted` (exit 4) unless all of these are true:
 
@@ -47,6 +47,9 @@ A `ready.sh --key` run stores a local verdict for that dispatch key. The verdict
 - The verdict was not taken with `--allow-pending`.
 - The verdict matches the current PR, paths and run.
 - The verdict head is the PR's current head. A merged PR still matches the head it merged at. A PR closed without merging is refused.
+- The dispatch has a `--paths` scope. With none, READY checked no scope.
+- The verdict base is the PR's current base. A retarget voids READY even with no push.
+- No submitted review, check run or commit status on the head is newer than the verdict. A review or a re-run check that lands after READY can turn it, so re-run `ready.sh --key`. A failed read of any of the three is a refusal.
 
 The verdict follows these rules:
 

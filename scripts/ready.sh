@@ -255,7 +255,7 @@ ok=$(jq -r '.ok' <<<"$result" 2>/dev/null); [ "$ok" = "true" ] || [ "$ok" = "fal
 # whose head is the stored verdict's head keeps that verdict.
 verdict=$(jq -c --arg p "$paths" --argjson ap "$allow_pending" --arg run "$run" '
   {ok, pr, head, paths: ($p | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != ""))),
-   allow_pending: ($ap == 1), run: (if $run == "" then null else $run end), at: .checked_at, blockers}' <<<"$result")
+   allow_pending: ($ap == 1), run: (if $run == "" then null else $run end), base, at: .checked_at, blockers}' <<<"$result")
 if [ -n "$prior" ] && [ "$(jq -r '.merged' "$tmp/pr")" = "true" ] && [ "$(jq -r '.head' <<<"$prior")" = "$head" ]; then
   verdict="$prior"; echo "ready.sh: the PR is merged at the head the stored verdict checked; that verdict is kept" >&2
 fi

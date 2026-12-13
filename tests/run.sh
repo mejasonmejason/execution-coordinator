@@ -641,6 +641,54 @@ acc bf; t $? 0 "forms: accepted after equivalent PR and path changes"
 ed ".dispatches.bl = {state:\"accepted\", pr:\"$U\", ready:{ok:true, head:\"$H\"}}"
 "$st" dispatch bl --note "merged, verified" >/dev/null 2>&1; t $? 0 "legacy: an accepted old-shape dispatch takes --note"
 
+# ---- a READY verdict goes stale: later reviews, checks and statuses, a retarget, no --paths scope (#1, #39) ----
+fixtures; echo '[]' > "$STUB_DIR/files.json"
+vat() { sj ".dispatches[\"$1\"].ready.at"; }
+later() { jq -rn --arg t "$(vat "$1")" '$t | fromdate + 1 | todate'; }
+"$st" dispatch sp --pr "$U" >/dev/null; "$ready" --key sp >/dev/null; t $? 0 "stale: READY passes with no --paths scope"
+out=$("$st" dispatch sp --state accepted 2>&1); t $? 4 "stale: accepted refused when the dispatch has no --paths scope"
+has "$out" "has no --paths scope, so READY checked no scope" "stale: the refusal names the missing scope"
+"$st" dispatch sr --pr "$U" --paths "$ALL" >/dev/null; "$ready" --key sr >/dev/null
+t "$(sj .dispatches.sr.ready.base)" main "stale: the verdict records the PR base"
+echo "[{\"state\":\"CHANGES_REQUESTED\",\"user\":{\"login\":\"rev\"},\"submitted_at\":\"$(later sr)\"}]" > "$STUB_DIR/reviews.json"
+: > "$STUB_DIR/calls.log"; out=$("$st" dispatch sr --state accepted 2>&1); t $? 4 "stale: accepted refused after a review newer than READY"
+has "$out" "older than the review changes_requested by rev at $(later sr)" "stale: the refusal names the newer review"
+has "$out" "run bash scripts/ready.sh --key sr first" "stale: the refusal says to re-run READY"
+has "$(cat "$STUB_DIR/calls.log")" "repos/o/r/commits/$H/check-runs" "stale: acceptance reads the check runs of the PR head"
+echo "[{\"state\":\"APPROVED\",\"user\":{\"login\":\"rev\"},\"submitted_at\":\"$(later sr)\"}]" > "$STUB_DIR/reviews.json"
+acc sr; t $? 4 "stale: accepted refused after any review newer than READY, approvals too"
+echo "[{\"state\":\"PENDING\",\"user\":{\"login\":\"rev\"},\"submitted_at\":\"$(later sr)\"}]" > "$STUB_DIR/reviews.json"
+acc sr; t $? 0 "stale: a pending (unsubmitted) review does not count"
+"$st" dispatch se --pr "$U" --paths "$ALL" >/dev/null; "$ready" --key se >/dev/null
+echo "[{\"state\":\"COMMENTED\",\"user\":{\"login\":\"rev\"},\"submitted_at\":\"$(vat se)\"}]" > "$STUB_DIR/reviews.json"
+acc se; t $? 0 "stale: a review in the same second as READY does not count"
+echo '[]' > "$STUB_DIR/reviews.json"
+"$st" dispatch sc --pr "$U" --paths "$ALL" >/dev/null; "$ready" --key sc >/dev/null
+setj runs.json ".check_runs[1].completed_at = \"$(later sc)\""
+out=$("$st" dispatch sc --state accepted 2>&1); t $? 4 "stale: accepted refused after a check run that finished after READY"
+has "$out" "older than the check lint completed at $(later sc)" "stale: the refusal names the re-run check"
+fixtures; echo '[]' > "$STUB_DIR/files.json"
+"$st" dispatch ss --pr "$U" --paths "$ALL" >/dev/null; "$ready" --key ss >/dev/null
+echo "{\"statuses\":[{\"context\":\"deploy\",\"state\":\"failure\",\"updated_at\":\"$(later ss)\"}]}" > "$STUB_DIR/status.json"
+out=$("$st" dispatch ss --state accepted 2>&1); t $? 4 "stale: accepted refused after a commit status newer than READY"
+has "$out" "older than the status deploy failure at $(later ss)" "stale: the refusal names the newer status"
+fixtures; echo '[]' > "$STUB_DIR/files.json"
+for f in reviews runs status; do
+  "$st" dispatch "su$f" --pr "$U" --paths "$ALL" >/dev/null; "$ready" --key "su$f" >/dev/null
+  rm "$STUB_DIR/$f.json"; out=$("$st" dispatch "su$f" --state accepted 2>&1); t $? 4 "stale: accepted refused when the $f read fails"
+  has "$out" "cannot confirm nothing changed after READY" "stale: a failed $f read fails closed"
+  fixtures; echo '[]' > "$STUB_DIR/files.json"
+done
+"$st" dispatch sb --pr "$U" --paths "$ALL" >/dev/null; "$ready" --key sb >/dev/null
+setj pr.json '.base.ref = "feat/a"'
+out=$("$st" dispatch sb --state accepted 2>&1); t $? 4 "stale: accepted refused after the PR was retargeted"
+has "$out" "PR base changed from main to feat/a after READY" "stale: the refusal names the base change"
+setj pr.json '.base.ref = "main"'
+for e in 'del(.at)' '.at = "yesterday"' 'del(.base)' '.base = ""'; do
+  "$ready" --key sb >/dev/null; ed ".dispatches.sb.ready |= ($e)"; acc sb; t $? 4 "stale: accepted refused on a verdict with $e"
+done
+"$ready" --key sb >/dev/null; acc sb; t $? 0 "stale: accepted after a fresh READY with nothing newer"
+
 # ---- READY run tokens, lock ownership, post-merge re-checks (#44) ---------------------------------------------
 fixtures; echo '[]' > "$STUB_DIR/files.json"
 CR='[{"state":"CHANGES_REQUESTED","user":{"login":"rev"}}]'
