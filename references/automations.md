@@ -123,7 +123,7 @@ rest as lessons.md lines. Never weaken a gate. Do not merge it.
 
 A7 runs `workflows/learning-loop.js` once a day: one scout per source (Anthropic engineering and news, Claude Code releases and docs, the `anthropics` plugin, skills and cookbook repos, practitioner writing, and this skill's own issues, lessons and automation health), a skeptic per source that defaults to refuted, then a proposer and a completeness critic. The session that ran it:
 
-1. Writes `learning/<date>.md` and updates `learning/README.md` and `learning/state.json`: it appends the graph's `seen_keys` (`url@date`, so a new entry in a changelog still counts as new), so a finding is reported once.
+1. Writes `learning/<date>.md` and updates `learning/README.md` and `learning/state.json`: it appends the graph's `seen_keys` (`url@date#entry`, one key per entry, so each entry of a changelog release counts on its own), so a finding is reported once. It copies the graph's `key_collisions` and `verdict_mismatches` into the report; a non-empty list is a finding about the loop itself.
 2. Opens one PR with the report and any `doc-edit` proposals, and one issue per larger proposal. A rule change merges only with a paired eval (`evals/`) that shows no regression, because self-written skill text can score below no skill at all. The loop never merges its own PR.
 3. Emails the report to the addresses its scheduled task names, and only those.
 

@@ -169,7 +169,7 @@ for (const f of files) {
     if (label.startsWith('skeptic:')) {
       const items = JSON.parse(prompt.slice(prompt.indexOf('[')))
       skepticInputs[label] = items.map(i => i.url)
-      return { verdicts: items.map(i => ({ ...verdict(i.url), key: i.key })) }
+      return { verdicts: items.map(i => ({ ...verdict(i.url), key: i.key, title: i.title })) }
     }
     if (label === 'proposer') return { headline: 'h', learned: [], proposals: [], for_work_agents: [] }
     if (label === 'critic') return 'none'
@@ -227,14 +227,15 @@ for (const f of files) {
     if (label.startsWith('scout:')) return { reachable: true, findings: [] }
     if (label.startsWith('skeptic:')) {
       const items = JSON.parse(prompt.slice(prompt.indexOf('[')))
-      return { verdicts: items.map(i => ({ key: i.key, url: i.url, keep: i.date !== '2026-12-01', reason: 'r', novelty: 'new', impact: 'high' })) }
+      return { verdicts: items.map(i => ({ key: i.key, title: i.title, url: i.url, keep: i.date !== '2026-12-01', reason: 'r', novelty: 'new', impact: 'high' })) }
     }
     return stub(label, prompt)
   }
   const m1 = await run('learning-loop.js', { seen: [cl + '@2026-11-25', cl + '#old'] }, clStub)
   t(m1.out.findings.length === 1 && m1.out.findings[0].date === '2026-12-02',
     'learning: at a changelog URL only the new dated entry is reported; the seen entry and a legacy plain URL stay seen')
-  t(JSON.stringify(m1.out.seen_keys) === JSON.stringify([cl + '@2026-12-02']), 'learning: the graph returns url@date keys to record')
+  t(JSON.stringify(m1.out.seen_keys) === JSON.stringify([cl + '@2026-12-02#https-example-com-changelog-md']),
+    'learning: the graph returns url@date#entry keys to record', JSON.stringify(m1.out.seen_keys))
   const m2 = await run('learning-loop.js', { seen: [cl + '@2026-12-02', cl + '@2026-11-25', cl + '#old'] }, clStub)
   t(m2.out.findings.length === 0, 'learning: the same dated entry is not reported twice')
   // Review round 6: verdicts are matched by key, so a rejected entry at a confirmed URL stays rejected.
@@ -243,6 +244,61 @@ for (const f of files) {
   const m3dates = m3.out.findings.filter(x => x.url === cl).map(x => x.date).sort()
   t(!m3dates.includes('2026-12-01') && m3dates.includes('2026-12-02'), 'learning: a rejected entry at a confirmed URL is not reported', JSON.stringify(m3dates))
   clScout.findings.pop()
+
+  // 2026-12-13 (#29): url@date folded a whole release into one finding and pinned one entry's verdict on another.
+  const rel = (entry, extra = {}) => f(cl, { date: '2026-12-11', entry: `2.1.346 ${entry}`, title: `2.1.346: ${entry}`, ...extra })
+  let relFindings = [rel('shallow clone review'), rel('worktree delete'), rel('monitor result'), rel('forked skill maxTurns')]
+  let relVerdicts = items => items.map(i => ({ key: i.key, title: i.title, url: i.url, keep: !/monitor/.test(i.title), reason: 'r', novelty: 'new', impact: 'high' }))
+  const relStub = (label, prompt) => {
+    if (label === 'scout:claude-code-releases') return { reachable: true, findings: relFindings }
+    if (label.startsWith('scout:')) return { reachable: true, findings: [] }
+    if (label.startsWith('skeptic:')) return { verdicts: relVerdicts(JSON.parse(prompt.slice(prompt.indexOf('[')))) }
+    return stub(label, prompt)
+  }
+  const fold = await run('learning-loop.js', { seen: [] }, relStub)
+  const foldTitles = fold.out.findings.map(x => x.title).sort()
+  t(foldTitles.length === 3 && !foldTitles.some(x => /monitor/.test(x)),
+    'learning: four entries of one release on one page and day stay four findings; the rejected one stays rejected', JSON.stringify(foldTitles))
+  t(new Set(fold.out.seen_keys).size === 3 && fold.out.seen_keys.every(k => k.startsWith(cl + '@2026-12-11#2-1-346-')),
+    'learning: each entry gets its own url@date#entry key', JSON.stringify(fold.out.seen_keys))
+  t(fold.out.key_collisions.length === 0 && fold.out.verdict_mismatches.length === 0, 'learning: a clean run reports no collisions or dropped verdicts')
+  const again = await run('learning-loop.js', { seen: fold.out.seen_keys }, relStub)
+  t(again.out.findings.length === 0 || again.out.findings.every(x => /monitor/.test(x.title)),
+    'learning: recorded per-entry keys are not reported again')
+  const legacy = await run('learning-loop.js', { seen: [cl + '@2026-12-11'] }, relStub)
+  t(legacy.out.findings.length === 0, 'learning: a url@date key written before per-entry keys still counts as seen')
+
+  // A verdict that restates another finding's title is dropped, not applied to the key it names.
+  relVerdicts = items => items.map((i, n) => ({ key: i.key, title: items[(n + 1) % items.length].title, url: i.url, keep: true, reason: 'r', novelty: 'new', impact: 'high' }))
+  const swap = await run('learning-loop.js', { seen: [] }, relStub)
+  t(swap.out.findings.length === 0 && swap.out.verdict_mismatches.length === 4,
+    'learning: a verdict whose title belongs to another finding is dropped and reported', JSON.stringify(swap.out.verdict_mismatches))
+  t(swap.logs.some(l => /WARNING dropped verdicts/.test(l)), 'learning: dropped verdicts are logged as a warning')
+
+  // Two verdicts that disagree on one key are both dropped.
+  relVerdicts = items => items.flatMap(i => [true, false].map(keep => ({ key: i.key, title: i.title, url: i.url, keep, reason: 'r', novelty: 'new', impact: 'high' })))
+  const contra = await run('learning-loop.js', { seen: [] }, relStub)
+  t(contra.out.findings.length === 0 && contra.out.verdict_mismatches.filter(m => /contradictory/.test(m)).length === 4,
+    'learning: contradictory verdicts on one key are dropped, never applied', JSON.stringify(contra.out.verdict_mismatches))
+
+  // Two findings a scout gave the same key are kept apart and reported as a collision.
+  relVerdicts = items => items.map(i => ({ key: i.key, title: i.title, url: i.url, keep: true, reason: 'r', novelty: 'new', impact: 'high' }))
+  relFindings = [rel('same', { mechanism: 'a' }), rel('same', { mechanism: 'b' })]
+  const coll = await run('learning-loop.js', { seen: [] }, relStub)
+  t(coll.out.findings.length === 2 && coll.out.key_collisions.length === 1 && new Set(coll.out.seen_keys).size === 2,
+    'learning: two findings with one key are both kept and the collision is reported', JSON.stringify(coll.out))
+  t(coll.logs.some(l => /WARNING key collisions/.test(l)), 'learning: a key collision is logged as a warning')
+
+  // An undated page keeps one key across runs, so it does not come back as new (2026-12-06 report).
+  const pj = 'https://example.com/projects'
+  relFindings = [f(pj, { date: 'unknown', title: 'Projects threads skip hooks' })]
+  const und1 = await run('learning-loop.js', { seen: [pj + '@2026-11-29#projects-threads-skip-hooks'] }, relStub)
+  t(und1.out.findings.length === 0, 'learning: an undated entry seen under an earlier dated key stays seen')
+  const und2 = await run('learning-loop.js', { seen: [pj + '@unknown'] }, relStub)
+  t(und2.out.findings.length === 0, 'learning: an undated entry under a legacy url@unknown key stays seen')
+  const und3 = await run('learning-loop.js', { seen: [] }, relStub)
+  t(JSON.stringify(und3.out.seen_keys) === JSON.stringify([pj + '@undated#projects-threads-skip-hooks']),
+    'learning: an undated entry is keyed url@undated#entry', JSON.stringify(und3.out.seen_keys))
 
   const empty = await run('learning-loop.js', { seen: [] }, label => (label.startsWith('scout:') ? { reachable: true, findings: [] } : stub(label, '')))
   t(empty.out.report === null && !empty.calls.some(c => ['proposer', 'critic'].includes(c.opts.label)), 'learning: no findings = no proposer, no critic')
