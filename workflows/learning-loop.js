@@ -10,7 +10,8 @@ export const meta = {
   ],
 }
 
-// Graph: [scout x N] -> [skeptic x N] (pipelined, no barrier) -> dedupe (code) -> [proposer] -> [critic].
+// Graph: [scout x N] -> [skeptic x N] (pipelined, no barrier), beside [health] -> dedupe and health states (code)
+// -> [proposer] -> [critic].
 // The graph only reads and returns data. The calling session writes learning/<date>.md, opens the PR and the
 // issues, and sends the email, so every side effect stays in one place where its rules are checked.
 //
@@ -111,6 +112,39 @@ const PROPOSALS = {
   required: ['headline', 'learned', 'proposals', 'for_work_agents'],
 }
 
+// Scheduled task health is classified in code, not left to a scout: a run that did not run or that waits for input is
+// as unknown as a failed one, and a missing trigger tool must say so instead of reading as healthy (#23).
+const HEALTH = {
+  type: 'object',
+  properties: {
+    tool: { type: 'string', enum: ['available', 'unavailable'], description: 'whether list_triggers could be called in this session' },
+    triggers: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          name: { type: 'string', description: 'a generic name such as "a device-bound browser task"; no personal details' },
+          last_run: { type: 'string', description: 'the last-run status text exactly as the tool shows it; none if it never ran; unverified if read from the ledger' },
+          suspended: { type: 'boolean' },
+        },
+        required: ['id', 'name', 'last_run', 'suspended'],
+      },
+    },
+  },
+  required: ['tool', 'triggers'],
+}
+const RUN_OK = /^(succeeded|success|successful|completed|complete|ok|passed)$/i
+const RUN_BAD = /fail|abandon|didn.?t run|did not run|skipped|needs? input|waiting for input|error|timed? ?out|cancel/i
+const healthOf = t => {
+  const run = String(t.last_run || '').trim()
+  if (t.suspended) return 'suspended'
+  if (/^unverified$/i.test(run)) return 'unverified'
+  if (RUN_BAD.test(run)) return 'failing'
+  if (RUN_OK.test(run)) return 'ok'
+  return 'unknown'
+}
+
 const SOURCES = [
   {
     key: 'anthropic-engineering',
@@ -144,9 +178,8 @@ const SOURCES = [
     key: 'internal',
     prompt: `Look inward at ${DIR}. (1) Open issues and PRs on mejasonmejason/execution-coordinator (gh or the GitHub MCP tools): ` +
       'which are older than 7 days with no progress? (2) references/lessons.md and git log since ' + SINCE + ': what changed? ' +
-      '(3) list_triggers (Claude_Code_Remote): any scheduled task whose last_run is FAILED or ABANDONED, or that is suspended, ' +
-      'and why. Name tasks generically (for example "a device-bound browser task") and never copy personal details. ' +
-      'Each stalled or failing item is a finding whose url is the issue, PR or "trigger:<id>".',
+      'Scheduled task health is checked by its own node, so skip list_triggers. ' +
+      'Each stalled item is a finding whose url is the issue or PR.',
   },
 ]
 const X_BROWSERS = [].concat(A.x_browser || [])
@@ -181,7 +214,7 @@ if (X_BROWSERS.length) {
   })
 }
 
-const sourceResults = await pipeline(
+const [sourceResults, health] = await parallel([() => pipeline(
   SOURCES,
   s => agent(`${s.prompt}\n\nReturn findings relevant to improving a multi-PR, multi-agent coordinator skill ` +
     `(${DIR}/SKILL.md and references/). Read SKILL.md first so you can say what each finding would change. ${DATA_RULE}`,
@@ -200,16 +233,32 @@ const sourceResults = await pipeline(
         return { source: s.key, reachable: r.reachable, kept: fresh.filter(f => ok.has(f.key)).map(f => ({ ...f, verdict: ok.get(f.key) })) }
       })
   },
-)
+), () => agent('Check the health of the scheduled tasks of this account. Load list_triggers from the Claude_Code_Remote server ' +
+    '(ToolSearch "list_triggers" if it is deferred) and call it. Return every trigger with its id, a generic name, the ' +
+    'last-run status text exactly as shown (none if it never ran) and whether it is suspended. If this session has no ' +
+    'list_triggers tool, return tool unavailable, read the trigger ids from the automations section of the ledger mirror ' +
+    '(references/automations.md says where it lives), and set last_run to unverified for each. Never create, change, run ' +
+    `or delete a trigger. Never copy personal details from a trigger prompt. ${DATA_RULE}`,
+  { label: 'health', phase: 'Sweep', schema: HEALTH })])
 
 // A scout or skeptic that throws leaves null in its slot. Record that source as unreachable rather than drop it silently.
-const results = SOURCES.map((s, i) => sourceResults[i] || { source: s.key, reachable: false, why: 'scout or skeptic failed', kept: [] })
+const results = SOURCES.map((s, i) => (sourceResults || [])[i] || { source: s.key, reachable: false, why: 'scout or skeptic failed', kept: [] })
 // Two scouts can find the same item in one run; SEEN only holds earlier runs, so dedupe by key here, keeping the first.
 const byKey = new Map()
 for (const f of results.flatMap(r => r.kept)) if (!byKey.has(keyOf(f))) byKey.set(keyOf(f), f)
 const kept = [...byKey.values()]
 const unreachable = results.filter(r => !r.reachable).map(r => `${r.source}: ${r.why || 'unreachable'}`)
 log(`${kept.length} verified findings from ${results.length} sources; unreachable: ${unreachable.length}`)
+
+const automationHealth = ((health && health.triggers) || []).map(t => ({ id: t.id, name: t.name, last_run: t.last_run, state: healthOf(t) }))
+const triggerHealth = !health ? 'unverified'
+  : health.tool !== 'available' || automationHealth.some(t => t.state === 'unverified') ? 'unverified'
+  : automationHealth.some(t => t.state !== 'ok') ? 'attention' : 'ok'
+const triggerNote = !health ? 'the health check failed, so trigger health could not be checked'
+  : health.tool !== 'available' ? 'no list_triggers tool in this session, so trigger health could not be checked; ids come from the ledger'
+  : ''
+const automationIssues = automationHealth.filter(t => t.state !== 'ok')
+if (triggerHealth !== 'ok') log(`WARNING trigger health ${triggerHealth}: ${triggerNote || automationIssues.map(t => `${t.name} ${t.state} (${t.last_run})`).join('; ')}`)
 
 phase('Propose')
 const report = kept.length === 0 ? null : await agent(
@@ -218,7 +267,8 @@ const report = kept.length === 0 ? null : await agent(
   'concrete proposals, each small enough for one PR, with files, evidence, risk and the test that proves it; and 3 to 6 ' +
   'portable lessons any agent setup could apply. Rank by impact on coordination quality, not novelty. Prefer turning a ' +
   'recurring procedure into a loop (scheduled task with a terminal state) or a graph (workflow script with typed outputs ' +
-  'and a verifier node) over adding prose. Never propose weakening a gate. ' + DATA_RULE + '\n\n' + JSON.stringify(kept, null, 1),
+  'and a verifier node) over adding prose. Never propose weakening a gate. ' + DATA_RULE + '\n\n' + JSON.stringify(kept, null, 1) +
+  '\n\nScheduled task health (' + triggerHealth + '): ' + (JSON.stringify(automationIssues) || '[]') + (triggerNote ? ' ' + triggerNote : ''),
   { label: 'proposer', phase: 'Propose', schema: PROPOSALS })
 
 phase('Critic')
@@ -226,13 +276,17 @@ const critique = report === null ? null : await agent(
   'You are a completeness critic. Given this learning report and the source list, name what is missing: a source not ' +
   'swept, a claim without a dated citation, a proposal without a test, a proposal that weakens a gate, or a finding that ' +
   'should have been a proposal. Return a short list, or "none".\n\nSources: ' + SOURCES.map(s => s.key).join(', ') +
-  '\nUnreachable: ' + (unreachable.join('; ') || 'none') + '\n\nReport:\n' + JSON.stringify(report, null, 1),
+  '\nUnreachable: ' + (unreachable.join('; ') || 'none') + '\nTrigger health: ' + triggerHealth +
+  '\n\nReport:\n' + JSON.stringify(report, null, 1),
   { label: 'critic', phase: 'Critic' })
 
 return {
   date: A.date || null,
   sources: results.map(r => ({ source: r.source, reachable: r.reachable, kept: r.kept.length })),
   unreachable,
+  trigger_health: triggerHealth,  // ok | attention | unverified; copy into the report even when no finding survives
+  trigger_note: triggerNote,
+  automation_health: automationHealth,  // one row per trigger; any state but ok goes in the report
   findings: kept,
   seen_keys: kept.map(keyOf),  // append these to learning/state.json seen
   report,

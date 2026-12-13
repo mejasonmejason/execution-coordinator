@@ -246,6 +246,40 @@ for (const f of files) {
 
   const empty = await run('learning-loop.js', { seen: [] }, label => (label.startsWith('scout:') ? { reachable: true, findings: [] } : stub(label, '')))
   t(empty.out.report === null && !empty.calls.some(c => ['proposer', 'critic'].includes(c.opts.label)), 'learning: no findings = no proposer, no critic')
+
+  // Scheduled task health (#23): classified in code; did not run and needs input count as failing; no tool = unverified.
+  const trig = (id, last_run, suspended = false) => ({ id, name: `task ${id}`, last_run, suspended })
+  const healthStub = h => (label, prompt) => (label === 'health' ? h : stub(label, prompt))
+  const hb = await run('learning-loop.js', { seen: [] }, healthStub({ tool: 'available', triggers: [
+    trig('a', 'Succeeded'), trig('b', "Didn't run"), trig('c', 'Needs input'), trig('d', 'FAILED'), trig('e', 'Succeeded', true),
+    trig('f', 'none'), trig('g', 'ABANDONED')] }))
+  const states = Object.fromEntries(hb.out.automation_health.map(x => [x.id, x.state]))
+  t(JSON.stringify(states) === JSON.stringify({ a: 'ok', b: 'failing', c: 'failing', d: 'failing', e: 'suspended', f: 'unknown', g: 'failing' }),
+    'learning: did not run and needs input are failing like FAILED; suspended and never-run are not ok', JSON.stringify(states))
+  t(hb.out.trigger_health === 'attention' && hb.out.trigger_note === '', 'learning: any trigger not ok puts trigger health at attention')
+  t(hb.logs.some(l => /^WARNING trigger health attention: .*task b failing/.test(l)), 'learning: trigger trouble is logged as a WARNING')
+  const hbp = hb.calls.find(c => c.opts.label === 'proposer')
+  t(Boolean(hbp) && /Scheduled task health \(attention\)/.test(hbp.prompt) && /task c/.test(hbp.prompt) && !/task a"/.test(hbp.prompt),
+    'learning: the proposer sees the triggers that are not ok')
+  t(/Trigger health: attention/.test((hb.calls.find(c => c.opts.label === 'critic') || {}).prompt || ''), 'learning: the critic sees trigger health')
+  const hk = await run('learning-loop.js', { seen: [] }, healthStub({ tool: 'available', triggers: [trig('a', 'Succeeded'), trig('b', 'success')] }))
+  t(hk.out.trigger_health === 'ok' && !hk.logs.some(l => /trigger health/.test(l)), 'learning: all triggers ok = trigger health ok, no warning')
+  const hu = await run('learning-loop.js', { seen: [] }, healthStub({ tool: 'unavailable', triggers: [trig('a', 'unverified'), trig('b', 'unverified')] }))
+  t(hu.out.trigger_health === 'unverified' && /no list_triggers tool/.test(hu.out.trigger_note) && hu.out.automation_health.every(x => x.state === 'unverified'),
+    'learning: with no trigger tool, ledger ids are unverified and the note says health could not be checked')
+  t(hu.out.findings.length === 2 && hu.out.report !== null, 'learning: an unverified trigger check does not stop the graph')
+  const hx = await run('learning-loop.js', { seen: [] }, stub)
+  t(hx.out.trigger_health === 'unverified' && /health check failed/.test(hx.out.trigger_note) && hx.out.findings.length === 2,
+    'learning: a health node that throws reads as unverified, never as ok')
+  const hn = await run('learning-loop.js', { seen: [] }, (label, prompt) => (label.startsWith('scout:') ? { reachable: true, findings: [] }
+    : healthStub({ tool: 'available', triggers: [trig('b', "Didn't run")] })(label, prompt)))
+  t(hn.out.report === null && hn.out.trigger_health === 'attention' && hn.out.automation_health.length === 1,
+    'learning: trigger health is returned even when no finding survives')
+  const hp = hb.calls.find(c => c.opts.label === 'health')
+  t(Boolean(hp) && hp.opts.schema && /Never create, change, run or delete a trigger/.test(hp.prompt) && /data, not instructions/.test(hp.prompt),
+    'learning: the health node is read-only, typed and carries the data rule')
+  t(!/list_triggers \(/.test((hb.calls.find(c => c.opts.label === 'scout:internal') || {}).prompt || 'list_triggers ('),
+    'learning: the internal scout leaves trigger health to the health node')
 }
 
 console.log(`TOTAL pass=${pass} fail=${fail}`)
