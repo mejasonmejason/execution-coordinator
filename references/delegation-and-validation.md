@@ -49,7 +49,7 @@ A `ready.sh --key` run stores a local verdict for that dispatch key. The verdict
 - The verdict head is the PR's current head. A merged PR still matches the head it merged at. A PR closed without merging is refused.
 - The dispatch has a `--paths` scope. With none, READY checked no scope.
 - The verdict base is the PR's current base. A retarget voids READY even with no push.
-- Nothing that can turn a pass landed on the head after the verdict: a review that requests changes or is dismissed, a check run that is still running or did not end in success, neutral or skipped, or a commit status that is not success. An approval or a green re-run after READY does not block. Otherwise re-run `ready.sh --key`; on a merged PR that keeps the old verdict, so such a dispatch stays refused and is a human call. A failed read of any of the three is a refusal.
+- Nothing that can turn a pass landed on the head after the verdict: a review that requests changes, a review dismissal (timed by its `review_dismissed` event, because a dismissed review keeps its first submission time), a check run that did not end in success, neutral or skipped, or a commit status that is not success. A check run that has not finished refuses outright, and an event with no usable time counts against the verdict. An approval or a green re-run after READY does not block. Otherwise re-run `ready.sh --key`; on a merged PR that keeps the old verdict, so such a dispatch stays refused and is a human call. A failed read of any of the four is a refusal.
 
 The verdict follows these rules:
 

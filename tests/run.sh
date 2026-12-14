@@ -53,6 +53,7 @@ case "$path" in
   */ccr/review_threads) f=threads.json;;
   */pulls/*/comments*) f=rcomments.json;;
   */issues/*/comments*) f=icomments.json;;
+  */issues/*/events*) f=events.json;;
   */protection/required_status_checks) f=required.json;;
   */rules/branches/*) f=rules.json;;
   */check-runs*) f=runs.json;;
@@ -79,6 +80,7 @@ fixtures() {
     {"name":"lint","status":"completed","conclusion":"failure","started_at":"2026-01-01T00:00:00Z","html_url":"u2"}]}' > "$STUB_DIR/runs.json"
   echo '{"statuses":[]}' > "$STUB_DIR/status.json"
   echo '[]' > "$STUB_DIR/reviews.json"
+  echo '[]' > "$STUB_DIR/events.json"
   echo '[{"filename":"src/a.ts","status":"modified"},{"filename":"tests/x.test.ts","status":"removed"},
     {"filename":".github/workflows/ci.yml","status":"modified"},{"filename":"docs/readme.md","status":"added"}]' > "$STUB_DIR/files.json"
   echo '{"status":"ahead"}' > "$STUB_DIR/compare.json"
@@ -566,7 +568,8 @@ t "$(sj '.dispatches.bg.paths | join(",")')" "$ALL" "accepted: the refused chang
 # A READY recorded while acceptance reads the PR head is not erased (compare-and-swap).
 fixtures; echo '[]' > "$STUB_DIR/files.json"
 "$st" dispatch bw --pr "$U" --paths "$ALL" >/dev/null; "$ready" --key bw >/dev/null
-printf '%s\n' "echo '[{\"state\":\"CHANGES_REQUESTED\",\"user\":{\"login\":\"rev\"}}]' > '$STUB_DIR/reviews.json'" \
+# GitHub stamps every submitted review; an old stamp keeps the acceptance event check from refusing before the swap.
+printf '%s\n' "echo '[{\"state\":\"CHANGES_REQUESTED\",\"user\":{\"login\":\"rev\"},\"submitted_at\":\"2026-01-01T00:00:00Z\"}]' > '$STUB_DIR/reviews.json'" \
   "cd '$R' && '$ready' --key bw >/dev/null 2>&1" > "$STUB_DIR/side.sh"
 out=$("$st" dispatch bw --state accepted 2>&1); rc=$?
 t "$rc" 5 "race: accepted refused (exit 5) when the record changed during the head read"
@@ -655,8 +658,18 @@ echo "[{\"state\":\"CHANGES_REQUESTED\",\"user\":{\"login\":\"rev\"},\"submitted
 has "$out" "older than the review changes_requested by rev at $(later sr)" "stale: the refusal names the newer review"
 has "$out" "run bash scripts/ready.sh --key sr first" "stale: the refusal says to re-run READY"
 has "$(cat "$STUB_DIR/calls.log")" "repos/o/r/commits/$H/check-runs" "stale: acceptance reads the check runs of the PR head"
-echo "[{\"state\":\"DISMISSED\",\"user\":{\"login\":\"rev\"},\"submitted_at\":\"$(later sr)\"}]" > "$STUB_DIR/reviews.json"
-acc sr; t $? 4 "stale: accepted refused after a review dismissed after READY"
+# A dismissed review keeps its first submitted_at, so a dismissal is timed by its review_dismissed event (Codex on #49).
+echo "[{\"state\":\"DISMISSED\",\"user\":{\"login\":\"rev\"},\"submitted_at\":\"2026-01-01T00:00:00Z\"}]" > "$STUB_DIR/reviews.json"
+echo "[{\"event\":\"review_dismissed\",\"actor\":{\"login\":\"lead\"},\"created_at\":\"$(later sr)\"}]" > "$STUB_DIR/events.json"
+out=$("$st" dispatch sr --state accepted 2>&1); t $? 4 "stale: an approval from before READY dismissed after READY is refused"
+has "$out" "older than the review dismissed by lead at $(later sr)" "stale: the refusal names the dismissal"
+echo '[{"event":"review_dismissed","actor":{"login":"lead"},"created_at":"2026-01-01T00:00:00Z"},{"event":"labeled","created_at":"2099-01-01T00:00:00Z"}]' > "$STUB_DIR/events.json"
+acc sr; t $? 0 "stale: a dismissal before READY and other later events do not count"
+echo '[]' > "$STUB_DIR/events.json"
+echo "[{\"state\":\"CHANGES_REQUESTED\",\"user\":{\"login\":\"rev\"}}]" > "$STUB_DIR/reviews.json"
+"$st" dispatch sr --state awaiting-acceptance >/dev/null 2>&1
+out=$("$st" dispatch sr --state accepted 2>&1); t $? 4 "stale: a review that requests changes with no time is refused"
+has "$out" "has a review changes_requested by rev with no time to compare with READY" "stale: the refusal names the untimed review"
 echo "[{\"state\":\"PENDING\",\"user\":{\"login\":\"rev\"},\"submitted_at\":\"$(later sr)\"}]" > "$STUB_DIR/reviews.json"
 acc sr; t $? 0 "stale: a pending (unsubmitted) review does not count"
 # The usual order is READY, then an approval, then the merge; on a merged PR READY keeps the old verdict (Codex on #49).
@@ -679,6 +692,9 @@ setj runs.json ".check_runs[0].status = \"in_progress\" | .check_runs[0].conclus
 "$st" dispatch sg --state awaiting-acceptance >/dev/null 2>&1
 out=$("$st" dispatch sg --state accepted 2>&1); t $? 4 "stale: a check re-run still running after READY is refused"
 has "$out" "check build in_progress" "stale: the refusal names the running check"
+setj runs.json '.check_runs[0] = {"name":"build","status":"queued","conclusion":null,"started_at":null,"completed_at":null,"html_url":"u1"}'
+out=$("$st" dispatch sg --state accepted 2>&1); t $? 4 "stale: a queued check with no times after READY is refused"
+has "$out" "has the check build queued on the PR head after READY; wait for it to finish" "stale: the refusal names the queued check"
 fixtures; echo '[]' > "$STUB_DIR/files.json"
 "$st" dispatch se --pr "$U" --paths "$ALL" >/dev/null; "$ready" --key se >/dev/null
 echo "[{\"state\":\"COMMENTED\",\"user\":{\"login\":\"rev\"},\"submitted_at\":\"$(vat se)\"}]" > "$STUB_DIR/reviews.json"
@@ -694,7 +710,7 @@ echo "{\"statuses\":[{\"context\":\"deploy\",\"state\":\"failure\",\"updated_at\
 out=$("$st" dispatch ss --state accepted 2>&1); t $? 4 "stale: accepted refused after a commit status newer than READY"
 has "$out" "older than the status deploy failure at $(later ss)" "stale: the refusal names the newer status"
 fixtures; echo '[]' > "$STUB_DIR/files.json"
-for f in reviews runs status; do
+for f in reviews events runs status; do
   "$st" dispatch "su$f" --pr "$U" --paths "$ALL" >/dev/null; "$ready" --key "su$f" >/dev/null
   rm "$STUB_DIR/$f.json"; out=$("$st" dispatch "su$f" --state accepted 2>&1); t $? 4 "stale: accepted refused when the $f read fails"
   has "$out" "cannot confirm nothing changed after READY" "stale: a failed $f read fails closed"

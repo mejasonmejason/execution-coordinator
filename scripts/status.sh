@@ -181,23 +181,32 @@ case "${1:-}" in
       vbase=$(jq -r '.ready.base' <<<"$rec")
       [ "${cbase:-}" = "$vbase" ] || refuse "PR base changed from $vbase to ${cbase:-unknown} after READY$rerun"
       # A verdict has no age limit on its own (#1): a review, check or status that lands on the same head after READY
-      # can turn it. Refuse when one that can turn a pass is newer than the verdict: a review that requests changes or
-      # is dismissed, a check run that is not finished or did not end in success, neutral or skipped, a commit status
-      # that is not success. An approval or a green re-run after READY does not block. Every read fails closed.
+      # can turn it. Refuse when one that can turn a pass is newer than the verdict: a review that requests changes, a
+      # review dismissal (timed by its dismissed event, since a dismissed review keeps its first submitted_at), a check
+      # run that did not end in success, neutral or skipped, a commit status that is not success. A check run that has
+      # not finished refuses outright: a queued run has no time at all. An approval or a green re-run after READY does
+      # not block. Every read fails closed, and an event with no usable time counts against the verdict.
       vat=$(jq -r '.ready.at' <<<"$rec")
       ev=$( { gh api --hostname "$h" --paginate "repos/$o/$r/pulls/$n/reviews?per_page=100" \
-                --jq '.[] | select(.state == "CHANGES_REQUESTED" or .state == "DISMISSED") | "review \(.state | ascii_downcase) by \(.user.login // "unknown") \(.submitted_at // "")"' \
+                --jq '.[] | select(.state == "CHANGES_REQUESTED") | "review changes_requested by \(.user.login // "unknown") \(.submitted_at // "none")"' \
               || echo "FAIL reviews"
+            gh api --hostname "$h" --paginate "repos/$o/$r/issues/$n/events?per_page=100" \
+                --jq '.[] | select(.event == "review_dismissed") | "review dismissed by \(.actor.login // "unknown") \(.created_at // "none")"' \
+              || echo "FAIL review dismissals"
             gh api --hostname "$h" --paginate "repos/$o/$r/commits/$csha/check-runs?per_page=100" \
-                --jq '.check_runs[] | select(.status != "completed" or ((.conclusion // "") | IN("success", "neutral", "skipped") | not)) | "check \(.name) \(.status) \([.completed_at, .started_at] | map(select(. != null)) | max // "")"' \
+                --jq '.check_runs[] | select(.status != "completed" or ((.conclusion // "") | IN("success", "neutral", "skipped") | not)) | "check \(.name) \(.status) \([.completed_at, .started_at] | map(select(. != null)) | max // "none")"' \
               || echo "FAIL check runs"
             gh api --hostname "$h" "repos/$o/$r/commits/$csha/status" \
-                --jq '.statuses[] | select(.state != "success") | "status \(.context) \(.state) \(.updated_at // "")"' \
+                --jq '.statuses[] | select(.state != "success") | "status \(.context) \(.state) \(.updated_at // "none")"' \
               || echo "FAIL statuses"; } 2>/dev/null)
       fails=$(awk '$1 == "FAIL" { sub(/^FAIL /, ""); printf "%s%s", (n++ ? ", " : ""), $0 }' <<<"$ev")
       [ -z "$fails" ] || refuse "cannot confirm nothing changed after READY: gh could not read the $fails of $h/$o/$r#$n; fix gh access and retry"
-      # GitHub stamps every submitted review, check run and status; a line with no time is skipped, not guessed.
-      newer=$(awk -v at="$vat" '$1 != "FAIL" && length($NF) == 20 && $NF ~ /^[0-9]+-[0-9]+-[0-9]+T[0-9]+:[0-9]+:[0-9]+Z$/ && $NF > at' <<<"$ev" \
+      running=$(awk '$1 == "check" && $(NF-1) != "completed" { NF--; sub(/^check /, ""); print; exit }' <<<"$ev")
+      [ -z "$running" ] || refuse "has the check $running on the PR head after READY; wait for it to finish$rerun"
+      ts='length($NF) == 20 && $NF ~ /^[0-9]+-[0-9]+-[0-9]+T[0-9]+:[0-9]+:[0-9]+Z$/'
+      untimed=$(awk "NF > 1 && \$1 != \"FAIL\" && !($ts) { NF--; print; exit }" <<<"$ev")
+      [ -z "$untimed" ] || refuse "has a $untimed with no time to compare with READY$rerun"
+      newer=$(awk -v at="$vat" "\$1 != \"FAIL\" && $ts && \$NF > at" <<<"$ev" \
         | awk '{ print $NF "\t" $0 }' | sort | tail -n 1 | cut -f2-)
       [ -z "$newer" ] || refuse "has a READY verdict from $vat, older than the ${newer% *} at ${newer##* }$rerun"
     fi
