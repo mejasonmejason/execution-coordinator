@@ -35,10 +35,14 @@ const entryOf = f => slug(f.entry || f.title)
 const keyOf = f => `${f.url}@${dateOf(f)}#${entryOf(f)}`
 const legacyKeyOf = f => `${f.url}@${f.date || 'unknown'}`
 // url#entry for every per-entry key already seen, so an undated entry seen under any date stays seen.
-const SEEN_ENTRIES = new Set([...SEEN].map(k => k.match(/^(.*)@[^@#]+#([a-z0-9-]+)$/)).filter(Boolean).map(m => `${m[1]}#${m[2]}`))
-const isSeen = f => SEEN.has(keyOf(f)) || SEEN.has(legacyKeyOf(f)) || SEEN.has(f.url) ||
-  (dateOf(f) === 'undated' && SEEN_ENTRIES.has(`${f.url}#${entryOf(f)}`))
+const SEEN_ENTRIES = new Set([...SEEN].map(k => k.match(/^(.*)@[^@#]+#([a-z0-9-]+(?:~[0-9]+)?)$/)).filter(Boolean).map(m => `${m[1]}#${m[2]}`))
+// A finding is checked under the key withKeys gave it, collision suffix included, so a recorded url@date#entry~2 stays
+// seen and a recorded url@date#entry does not hide a second, colliding finding that was never reported.
+const suffixOf = f => (f.key && f.key.includes('~') ? f.key.slice(f.key.lastIndexOf('~')) : '')
+const isSeen = f => SEEN.has(f.key || keyOf(f)) || SEEN.has(legacyKeyOf(f)) || SEEN.has(f.url) ||
+  (dateOf(f) === 'undated' && SEEN_ENTRIES.has(`${f.url}#${entryOf(f)}${suffixOf(f)}`))
 // Two findings in one source with the same key are a scout error, not one item: keep both under suffixed keys and report it.
+// Suffixes are assigned before the seen check, over every finding the scout returned.
 const keyCollisions = []
 const withKeys = (findings, source) => {
   const n = new Map()
@@ -51,6 +55,10 @@ const withKeys = (findings, source) => {
 }
 // A verdict counts only when it names the key of its finding and restates the title of that finding. A verdict whose title belongs to
 // another finding, or two verdicts that disagree on one key, are dropped and reported, never applied.
+// Titles are compared whole (trimmed, spaces collapsed, case folded), never through slug, which cuts at 80 characters and drops
+// punctuation, so two long titles that differ late would pass as one.
+const normTitle = x => String(x || '').trim().replace(/\s+/g, ' ').toLowerCase()
+const sameTitle = (a, b) => normTitle(a) === normTitle(b)
 const verdictMismatches = []
 const bindVerdicts = (fresh, verdicts, source) => {
   const byKey = new Map(fresh.map(f => [f.key, f]))
@@ -59,7 +67,7 @@ const bindVerdicts = (fresh, verdicts, source) => {
   for (const v of verdicts) {
     const f = byKey.get(v.key)
     if (!f) { verdictMismatches.push(`${source}: verdict for unknown key ${v.key}`); continue }
-    if (slug(v.title) !== slug(f.title)) { verdictMismatches.push(`${source}: verdict for ${v.key} restates "${v.title}", not "${f.title}"`); continue }
+    if (!sameTitle(v.title, f.title)) { verdictMismatches.push(`${source}: verdict for ${v.key} restates "${v.title}", not "${f.title}"`); continue }
     if (out.has(v.key) && out.get(v.key).keep !== v.keep) { conflicted.add(v.key); continue }
     out.set(v.key, v)
   }
@@ -227,7 +235,7 @@ const sourceResults = await pipeline(
     `(${DIR}/SKILL.md and references/). Read SKILL.md first so you can say what each finding would change. ${DATA_RULE}`,
     { label: `scout:${s.key}`, phase: 'Sweep', schema: FINDINGS }),
   (r, s) => {
-    const fresh = withKeys(((r && r.findings) || []).filter(f => !isSeen(f)), s.key)
+    const fresh = withKeys((r && r.findings) || [], s.key).filter(f => !isSeen(f))
     if (!fresh.length) return { source: s.key, reachable: r ? r.reachable : false, why: r && r.unreachable_reason, kept: [] }
     return agent(`You are a skeptic. For each finding below, try to refute it: open the URL and confirm the date and the ` +
       `mechanism are real, then check ${DIR}/SKILL.md and references/*.md for whether the skill already does this ` +

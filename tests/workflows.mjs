@@ -288,6 +288,29 @@ for (const f of files) {
   t(coll.out.findings.length === 2 && coll.out.key_collisions.length === 1 && new Set(coll.out.seen_keys).size === 2,
     'learning: two findings with one key are both kept and the collision is reported', JSON.stringify(coll.out))
   t(coll.logs.some(l => /WARNING key collisions/.test(l)), 'learning: a key collision is logged as a warning')
+  // Review of #48: the seen check uses the key with its collision suffix.
+  const [k1, k2] = coll.out.seen_keys
+  const coll2 = await run('learning-loop.js', { seen: [k2] }, relStub)
+  t(coll2.out.findings.length === 1 && coll2.out.findings[0].mechanism === 'a' && coll2.out.seen_keys[0] === k1,
+    'learning: a recorded suffixed key keeps the second colliding finding seen; the first is still new', JSON.stringify(coll2.out.findings))
+  const coll1 = await run('learning-loop.js', { seen: [k1] }, relStub)
+  t(coll1.out.findings.length === 1 && coll1.out.findings[0].mechanism === 'b' && coll1.out.seen_keys[0] === k2,
+    'learning: a recorded first key does not hide the second colliding finding', JSON.stringify(coll1.out.findings))
+  const coll3 = await run('learning-loop.js', { seen: [k1, k2] }, relStub)
+  t(coll3.out.findings.length === 0, 'learning: both colliding findings recorded means neither comes back')
+
+  // Review of #48: verdict titles are compared whole, so two long titles that differ only after 80 characters stay apart.
+  const long = 'Background agents now keep their worktree when the parent session exits and the review finds a stale lock on'
+  relFindings = [rel('long a', { title: long + ' the index' }), rel('long b', { title: long + ' the config' })]
+  relVerdicts = items => items.map((i, n) => ({ key: i.key, title: items[(n + 1) % items.length].title, url: i.url, keep: true, reason: 'r', novelty: 'new', impact: 'high' }))
+  const longSwap = await run('learning-loop.js', { seen: [] }, relStub)
+  t(longSwap.out.findings.length === 0 && longSwap.out.verdict_mismatches.length === 2,
+    'learning: a verdict restating another long title that differs only after 80 characters is dropped', JSON.stringify(longSwap.out.verdict_mismatches))
+  relVerdicts = items => items.map(i => ({ key: i.key, title: `  ${i.title.toUpperCase()} `, url: i.url, keep: true, reason: 'r', novelty: 'new', impact: 'high' }))
+  const caseOk = await run('learning-loop.js', { seen: [] }, relStub)
+  t(caseOk.out.findings.length === 2 && caseOk.out.verdict_mismatches.length === 0,
+    'learning: a restated title that differs only in case or outer spaces still binds', JSON.stringify(caseOk.out.verdict_mismatches))
+  relVerdicts = items => items.map(i => ({ key: i.key, title: i.title, url: i.url, keep: true, reason: 'r', novelty: 'new', impact: 'high' }))
 
   // An undated page keeps one key across runs, so it does not come back as new (2026-12-06 report).
   const pj = 'https://example.com/projects'
