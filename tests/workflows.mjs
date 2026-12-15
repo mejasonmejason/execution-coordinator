@@ -328,6 +328,13 @@ for (const f of files) {
   const h2o = await run('learning-loop.js', { seen: [], prev_health: [{ ...prevFail[0], state: 'ok' }] }, healthStub({ triggers: [trig('d', 'FAILED')] }))
   t(h2s.out.automation_health[0].failed_twice === false && h2o.out.automation_health[0].failed_twice === false,
     'learning: the same failed run seen twice, or a first failure, is not failed_twice')
+  // Codex on #50: a failed run with no time, seen on two days, is not proof of a second failure.
+  const noTime = t => ({ ...t, last_run: { ...t.last_run, when: '' } })
+  const h2n = await run('learning-loop.js', { seen: [], prev_health: [{ ...prevFail[0], last_run_at: '' }] }, healthStub({ triggers: [noTime(trig('d', 'FAILED'))] }))
+  const h2p = await run('learning-loop.js', { seen: [], prev_health: [{ ...prevFail[0], last_run_at: '' }] }, healthStub({ triggers: [trig('d', 'FAILED')] }))
+  const h2c = await run('learning-loop.js', { seen: [], prev_health: prevFail }, healthStub({ triggers: [noTime(trig('d', 'FAILED'))] }))
+  t([h2n, h2p, h2c].every(h => h.out.automation_health[0].failed_twice === false && h.out.automation_health[0].state === 'failing'),
+    'learning: a failure with no run time on either report is not failed_twice', JSON.stringify([h2n, h2p, h2c].map(h => h.out.automation_health[0])))
 
   const hp = hb.calls.find(c => c.opts.label === 'health')
   const rowProps = hp && hp.opts.schema && Object.keys(hp.opts.schema.properties.triggers.items.properties)

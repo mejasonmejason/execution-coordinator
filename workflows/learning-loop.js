@@ -283,11 +283,13 @@ const rowOf = t => {
   const state = healthOf(t)
   const prev = PREV.get(String(t.id))
   const when = str(t.last_run && t.last_run.when)
-  // Loop rule 7: a failure in this report and in the previous one is a second failure, unless both name the same run.
-  const sameRun = Boolean(prev && when && str(prev.last_run_at) === when)
+  // Loop rule 7: a failure in this report and in the previous one is a second failure only when both name a run time and
+  // the times differ. A missing time is no evidence of another run (Codex on #50), so it never counts as a second failure.
+  const prevWhen = prev ? str(prev.last_run_at) : ''
+  const otherRun = Boolean(when && prevWhen && prevWhen !== when)
   return { id: String(t.id), name: t.name, state, last_run_status: str(t.last_run && t.last_run.status), last_run_at: when,
     reason: str(t.ended_reason) || str(t.suspension_reason),
-    failed_twice: state === 'failing' && Boolean(prev) && prev.state === 'failing' && !sameRun }
+    failed_twice: state === 'failing' && Boolean(prev) && prev.state === 'failing' && otherRun }
 }
 const automationHealth = listed.map(rowOf)
 const listedIds = new Set(automationHealth.map(r => r.id))
