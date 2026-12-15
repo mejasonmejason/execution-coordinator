@@ -389,6 +389,33 @@ for (const f of files) {
   const sfxUndated = await run('learning-loop.js', { seen: sfxDated.out.seen_keys }, relStub)
   t(sfxDated.out.findings.length === 2 && sfxUndated.out.findings.length === 0,
     'learning: suffixed keys of a colliding group are parsed, so the same items undated stay seen', JSON.stringify(sfxUndated.out.seen_keys))
+  // Codex on #48: a finding recorded inside a colliding group stays seen when the group shrinks to it alone.
+  relFindings = [rel('same', { title: 'A' }), rel('same', { title: 'B' })]
+  const grp = await run('learning-loop.js', { seen: [] }, relStub)
+  relFindings = [rel('same', { title: 'A' })]
+  const shrunk = await run('learning-loop.js', { seen: grp.out.seen_keys }, relStub)
+  t(grp.out.findings.length === 2 && shrunk.out.findings.length === 0,
+    'learning: a finding recorded with a collision suffix stays seen when it comes back alone', JSON.stringify(shrunk.out.seen_keys))
+  relFindings = [rel('same', { title: 'A', mechanism: 'm1' }), rel('same', { title: 'A', mechanism: 'm2' })]
+  const rep = await run('learning-loop.js', { seen: [] }, relStub)
+  relFindings = [rel('same', { title: 'A', mechanism: 'm1' })]
+  const repAlone = await run('learning-loop.js', { seen: rep.out.seen_keys }, relStub)
+  t(rep.out.findings.length === 2 && repAlone.out.findings.length === 0,
+    'learning: an exact-title repeat recorded with its mechanism suffix stays seen when it comes back alone', JSON.stringify(repAlone.out.seen_keys))
+  relFindings = [f(pj, { date: '2026-11-30', entry: 'same', title: 'A' }), f(pj, { date: '2026-11-30', entry: 'same', title: 'B' })]
+  const grpDated = await run('learning-loop.js', { seen: [] }, relStub)
+  relFindings = [f(pj, { date: 'unknown', entry: 'same', title: 'A' })]
+  const shrunkUndated = await run('learning-loop.js', { seen: grpDated.out.seen_keys }, relStub)
+  t(shrunkUndated.out.findings.length === 0,
+    'learning: a suffixed dated finding stays seen when it comes back alone and undated', JSON.stringify(shrunkUndated.out.seen_keys))
+  // Codex on #48: one scout returns A and B with one key, another returns only A; A is reported once, under its suffixed key.
+  const pair = [rel('same', { title: 'A' }), rel('same', { title: 'B' })]
+  const mixed = await run('learning-loop.js', { seen: [] }, (label, prompt) => label === 'scout:claude-code-releases'
+    ? { reachable: true, findings: pair }
+    : label === 'scout:community' ? { reachable: true, findings: [pair[0]] } : relStub(label, prompt))
+  const aKeys = mixed.out.findings.filter(x => x.title === 'A').map(x => x.key)
+  t(mixed.out.findings.length === 2 && aKeys.length === 1 && /~[0-9a-z]{8}$/.test(aKeys[0]),
+    'learning: a finding one scout returns in a group and another returns alone is reported once, suffixed', JSON.stringify(mixed.out.seen_keys))
 
   // Finding 6: two keep verdicts that disagree on novelty are contradictory, in either order.
   relFindings = [rel('shallow clone review')]

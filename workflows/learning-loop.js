@@ -61,10 +61,18 @@ const SEEN_ENTRIES = new Set([...SEEN].map(k => k.match(/^(.*)@[^@#]+#([^#@]+)$/
 const suffixOf = f => (f.key && f.key.startsWith(keyOf(f)) ? f.key.slice(keyOf(f).length) : '')
 // An undated item and the same item with a date are one finding, in either order: undated now and seen under any date,
 // or dated now and seen as undated. Two different dates stay two findings.
-const seenAcrossDates = f => (dateOf(f) === 'undated'
-  ? SEEN_ENTRIES.has(`${f.url}#${entryOf(f)}${suffixOf(f)}`)
-  : SEEN.has(`${f.url}@undated#${entryOf(f)}${suffixOf(f)}`))
-const isSeen = f => SEEN.has(f.key || keyOf(f)) || SEEN.has(legacyKeyOf(f)) || SEEN.has(f.url) || seenAcrossDates(f)
+// The content of a finding that names it inside a colliding group: title, entry and anchor (plus mechanism for an exact repeat).
+const ident = f => [f.title, f.entry, f.anchor].map(norm).join('\n')
+const contentSuffix = f => `~${hash(ident(f))}`
+const repeatSuffix = f => `~${hash(`${ident(f)}\n${norm(f.mechanism)}`)}`
+// A finding with a bare key this run may have been recorded with a suffix on an earlier run, when its group had another
+// member (review of #48: the group shrank). So a bare key is also checked under the suffixes its own content would get.
+const suffixesOf = f => (suffixOf(f) ? [suffixOf(f)] : ['', contentSuffix(f), repeatSuffix(f)])
+const seenAcrossDates = f => suffixesOf(f).some(x => (dateOf(f) === 'undated'
+  ? SEEN_ENTRIES.has(`${f.url}#${entryOf(f)}${x}`)
+  : SEEN.has(`${f.url}@undated#${entryOf(f)}${x}`)))
+const isSeen = f => suffixesOf(f).some(x => SEEN.has(`${keyOf(f)}${x}`)) || SEEN.has(f.key || keyOf(f)) ||
+  SEEN.has(legacyKeyOf(f)) || SEEN.has(f.url) || seenAcrossDates(f)
 // Two findings in one source with the same key are a scout error, not one item: keep both and report it. Every member of
 // a colliding group gets a suffix from its own content (title, entry and anchor; plus mechanism when those match too),
 // never from its position, so a recorded suffixed key names the same item on a later run whatever order the scout uses.
@@ -76,7 +84,6 @@ const withKeys = (findings, source) => {
   const size = new Map()
   for (const k of base) size.set(k, (size.get(k) || 0) + 1)
   for (const [k, n] of size) if (n > 1) keyCollisions.push(`${source}: ${k} (${n} findings)`)
-  const ident = f => [f.title, f.entry, f.anchor].map(norm).join('\n')
   const identCount = new Map()
   findings.forEach((f, i) => { const g = `${base[i]}\n${ident(f)}`; identCount.set(g, (identCount.get(g) || 0) + 1) })
   const used = new Set()
@@ -84,8 +91,7 @@ const withKeys = (findings, source) => {
   findings.forEach((f, i) => {
     const k = base[i]
     if (size.get(k) === 1) { out.push({ ...f, key: k }); return }
-    const id = identCount.get(`${k}\n${ident(f)}`) > 1 ? `${ident(f)}\n${norm(f.mechanism)}` : ident(f)
-    const key = `${k}~${hash(id)}`
+    const key = k + (identCount.get(`${k}\n${ident(f)}`) > 1 ? repeatSuffix(f) : contentSuffix(f))
     if (used.has(key)) return
     used.add(key)
     out.push({ ...f, key })
@@ -297,8 +303,13 @@ const sourceResults = await pipeline(
 // A scout or skeptic that throws leaves null in its slot. Record that source as unreachable rather than drop it silently.
 const results = SOURCES.map((s, i) => sourceResults[i] || { source: s.key, reachable: false, why: 'scout or skeptic failed', kept: [] })
 // Two scouts can find the same item in one run; SEEN only holds earlier runs, so dedupe by key here, keeping the first.
+// One scout can also return an item inside a colliding group (suffixed key) and another the same item alone (bare key).
+// The bare one is dropped for the suffixed one, which still names the item on a later run whether its group shrinks or not.
 const byKey = new Map()
 for (const f of results.flatMap(r => r.kept)) if (!byKey.has(f.key)) byKey.set(f.key, f)
+for (const [k, f] of [...byKey]) {
+  if (f.key === keyOf(f) && [contentSuffix(f), repeatSuffix(f)].some(x => byKey.has(k + x))) byKey.delete(k)
+}
 const kept = [...byKey.values()]
 const unreachable = results.filter(r => !r.reachable).map(r => `${r.source}: ${r.why || 'unreachable'}`)
 log(`${kept.length} verified findings from ${results.length} sources; unreachable: ${unreachable.length}`)
