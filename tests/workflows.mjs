@@ -79,7 +79,7 @@ for (const f of files) {
     5: { ...audit, head_sha: 'sha5', failing_checks: ['lint'] },
     6: null,
   }
-  const refutes = { 1: { refuted: false, status: 'supported', evidence: 'ok' }, 2: { refuted: false, status: 'supported', evidence: 'ok' },
+  const refutes = { 1: { refuted: false, status: 'supported', evidence: 'ok', diff_complete: true }, 2: { refuted: false, status: 'supported', evidence: 'ok', diff_complete: true },
     5: { refuted: true, status: 'unverified', evidence: 'review bot timed out' } }
   const { out, calls } = await run('coord-sweep.js', { repo: 'o/r', ledger: 'L', skill_dir: '/s' }, label => {
     if (label === 'discover') return inventory
@@ -109,7 +109,7 @@ for (const f of files) {
   const au2 = { 10: { ...audit, head_sha: 'sha10' }, 11: { ...audit, head_sha: 'sha11' }, 12: { ...audit, head_sha: 'sha12' },
     13: { ...audit, head_sha: 'sha13', ready_exit: 1, blocks: [{ reason: 'mergeable is CONFLICTING', human_only: false }] },
     14: { ...audit, head_sha: 'sha14', ready_exit: 1, blocks: [{ reason: 'missing required approval', human_only: true }, { reason: 'lint fails', human_only: false }], human_gate: 'alice: approve #14' } }
-  const rf2 = { 10: { refuted: false, status: 'supported', evidence: 'ok' }, 11: { refuted: false, status: 'supported', evidence: 'ok' },
+  const rf2 = { 10: { refuted: false, status: 'supported', evidence: 'ok', diff_complete: true }, 11: { refuted: false, status: 'supported', evidence: 'ok', diff_complete: true },
     12: { refuted: true, status: 'supported', evidence: 'contradictory' } }
   const r2 = await run('coord-sweep.js', { repo: 'o/r' }, label => label === 'discover' ? inv2
     : label.startsWith('audit:#') ? au2[label.slice(7)] : label.startsWith('refute:#') ? rf2[label.slice(8)] : 'none')
@@ -126,7 +126,7 @@ for (const f of files) {
   const inv3 = { prs: [pr(21, { depends_on: [20] }), pr(22)], tasks: [] }
   const r3 = await run('coord-sweep.js', { repo: 'o/r', prs: [21, 22] }, label => label === 'discover' ? inv3
     : label.startsWith('audit:#') ? { ...audit, head_sha: 'sha' + label.slice(7) }
-    : label === 'refute:#21' ? { refuted: false, status: 'supported', evidence: 'ok' } : label === 'refute:#22' ? null : 'none')
+    : label === 'refute:#21' ? { refuted: false, status: 'supported', evidence: 'ok', diff_complete: true } : label === 'refute:#22' ? null : 'none')
   const has3 = (k, n) => r3.out.actions.some(a => a.kind === k && a.pr === n)
   t(has3('hold', 21) && !has3('merge-candidate', 21), 'sweep: an open parent outside a targeted selection still holds the child')
   t(has3('investigate-ready', 22) && !has3('merge-candidate', 22), 'sweep: a READY PR whose skeptic returns nothing is investigated')
@@ -142,6 +142,22 @@ for (const f of files) {
   const has4 = (k, n) => r4.out.actions.some(a => a.kind === k && a.pr === n)
   t(has4('reaudit', 31), 'sweep: an auditor that throws still gets a reaudit action')
   t(has4('investigate-ready', 32) && !has4('merge-candidate', 32), 'sweep: a skeptic that throws is investigated, never merged')
+
+  // #21: a skeptic that read a cut-off diff is unverified, never a pass.
+  const inv5 = { prs: [pr(41), pr(42), pr(43)], tasks: [] }
+  const rf5 = { 41: { refuted: false, status: 'supported', evidence: 'ok [... diff truncated ...]', diff_complete: false },
+    42: { refuted: false, status: 'supported', evidence: 'ok' }, 43: { refuted: false, status: 'supported', evidence: 'ok', diff_complete: true } }
+  const r5 = await run('coord-sweep.js', { repo: 'o/r' }, label => label === 'discover' ? inv5
+    : label.startsWith('audit:#') ? { ...audit, head_sha: 'sha' + label.slice(7) } : label.startsWith('refute:#') ? rf5[label.slice(8)] : 'none')
+  const has5 = (k, n) => r5.out.actions.some(a => a.kind === k && a.pr === n)
+  t(has5('investigate-ready', 41) && !has5('merge-candidate', 41), 'sweep: a supported verdict on a cut-off diff is investigated, never merged')
+  t(/did not read the whole diff/.test(r5.out.actions.find(a => a.pr === 41 && a.kind === 'investigate-ready').why),
+    'sweep: the action says the skeptic did not read the whole diff')
+  t(has5('investigate-ready', 42) && !has5('merge-candidate', 42), 'sweep: a verdict with no diff_complete is investigated, never merged')
+  t(has5('merge-candidate', 43), 'sweep: a supported verdict on the whole diff is still a merge candidate')
+  const rp = r5.calls.find(c => c.opts.label === 'refute:#41')
+  t(/diff_complete=true only/.test(rp.prompt) && /diff truncated/.test(rp.prompt), 'sweep: the skeptic is told to read the whole diff and mark a cut')
+  t(rp.opts.schema.required.includes('diff_complete'), 'sweep: the refute schema requires diff_complete')
 
   const dead = await run('coord-sweep.js', { repo: 'o/r' }, () => null)
   t(dead.out.error === 'discover failed' && dead.calls.length === 1, 'sweep: a failed discover stops the graph')
