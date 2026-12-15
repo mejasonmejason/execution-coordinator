@@ -46,6 +46,8 @@ The gate checks a merge only when the merge is its own top-level command, option
 
 The gate reads command text; it does not parse a shell. It over-blocks: any unquoted `(` or backtick anywhere in the command (even in an unrelated earlier command) makes it refuse a merge in the same command, so run the merge as its own tool call. It under-blocks obfuscated forms: quote-splitting inside the endpoint (`mer"ge"`), ANSI-C quoting (`$'pr'`), a merge built from variables, and a nested override inside braces or control-flow bodies. It guards against honest mistakes; rule 11 (a denial is not unavailability) controls the rest.
 
+`BLOCK human approval: <name>` is a gate only a person clears (Claude Approvals waiting on a reviewer, or any check that ended `action_required`). Report it with its link; never task an executor to fix it, and never override it. Read `.claude/approvals.yml` on the default branch for who can approve which paths, because a policy change in an open PR does not apply yet. A failed Code Review that is stale after a fix can hold the check: post `@claude review` once, and only with recorded authority, because the review is billed. `WARN Claude Approvals ended neutral` means observe mode, which proves no approval.
+
 Override only a blocker you have verified is wrong; an unreadable result (exit 3) is missing evidence, so fix its cause, or retry later if it is transient, instead: prefix the command with `COORD_READY_OVERRIDE="<reason>"`. The override is logged in `.coordinator/overrides.log`. Disclose it in your next report, because an undisclosed override hides a skipped gate.
 
 ## Get reviews
