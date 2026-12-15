@@ -11,12 +11,14 @@
 #   tests; changed CI, test or lint config; head not descending from --base-sha; no staging verification comment;
 #   dev verification older than the head commit.
 # --key K reads pr, paths and base_sha from dispatch K in <git root>/.coordinator/status.json (scripts/status.sh)
-#   and records the verdict there with the key, PR, head, paths, --allow-pending and run_id it covered, which
-#   `status.sh dispatch K --state accepted` requires. It first records ok=false ("in progress") with a token for
-#   this run, so a run that stops early never leaves an old pass. The final verdict lands only while that token is
-#   still stored; a later run, or a pr, paths or run_id change, replaces it. Every exit 3 with --key, usage errors
-#   included, records ok=false, unless the lock cannot be taken. An accepted dispatch keeps its verdict, and so
-#   does a merged PR whose head is the stored verdict's head. Writes hold .coordinator/.lock (COORD_LOCK_TRIES).
+#   and records the verdict there with the key, PR, head, base, paths, --allow-pending, run_id, required checks and
+#   check time (GitHub's clock, read before the first PR read) it covered, which `status.sh dispatch K --state
+#   accepted` requires. It first records ok=false ("in progress") with a token for this run, so a run that stops
+#   early never leaves an old pass. The final verdict lands only while that token is still stored; a later run, or
+#   a pr, paths or run_id change, replaces it. Every exit 3 with --key, usage errors included, records ok=false,
+#   unless the lock cannot be taken. An accepted dispatch keeps its verdict, and so does a merged PR whose head is
+#   the stored verdict's head (fields an older verdict lacks are filled in from the PR record). Writes hold
+#   .coordinator/.lock (COORD_LOCK_TRIES).
 # Output: "READY|NOT READY <url> @ <sha9>", then "  BLOCK ..." and "  WARN ..." lines. Exit 0 READY, 1 NOT READY,
 # 3 unreadable (never treat 3 as READY). A PR, check, review or file read that cannot be parsed is unreadable.
 set -uo pipefail
@@ -111,6 +113,16 @@ R="repos/$owner/$repo"
 url="https://$host/$owner/$repo/pull/$num"
 tmp=$(mktemp -d)
 api() { gh api --hostname "$host" "$@"; }
+
+# The verdict time is taken before the first read that judges the PR, so a review, check or status that lands while
+# this runs counts as newer than the verdict (status.sh compares with >=). It is GitHub's own clock, from the Date
+# header of a PR read, so a fast local clock cannot hide such an event; when no Date header can be read it is this
+# machine's clock, also taken first.
+t0=$(now)
+api -i "$R/pulls/$num" > "$tmp/hdr" 2>/dev/null
+sdate=$(tr -d '\r' < "$tmp/hdr" | awk '/^$/ { exit } tolower($1) == "date:" { sub(/^[^:]*:[ ]*/, ""); print; exit }')
+sdate=$(jq -rn --arg d "$sdate" '$d | strptime("%a, %d %b %Y %H:%M:%S GMT") | mktime | todate' 2>/dev/null) || sdate=""
+[[ "$sdate" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] && t0=$sdate
 
 api "$R/pulls/$num" > "$tmp/pr" 2> "$tmp/err" || unreadable "$(head -c 300 "$tmp/err")"
 # GitHub computes mergeability lazily; the first read after a push can be null.
@@ -243,7 +255,7 @@ if [ -n "$base_sha" ]; then
   fi
 fi
 
-result=$(jq -Rn --slurpfile pr "$tmp/pr" --arg url "$url" --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
+result=$(jq -Rn --slurpfile pr "$tmp/pr" --arg url "$url" --arg t "$t0" '
   [inputs | select(. != "")] as $v
   | ($v | map(select(startswith("B ")) | .[2:])) as $b
   | { ok: ($b | length == 0), pr: $url, title: $pr[0].title, head: $pr[0].head.sha, base: $pr[0].base.ref,
@@ -251,13 +263,21 @@ result=$(jq -Rn --slurpfile pr "$tmp/pr" --arg url "$url" --arg t "$(date -u +%Y
       warnings: ($v | map(select(startswith("W ")) | .[2:])), checked_at: $t }' < "$tmp/v")
 ok=$(jq -r '.ok' <<<"$result" 2>/dev/null); [ "$ok" = "true" ] || [ "$ok" = "false" ] || unreadable "could not build the verdict"
 
-# The verdict names what it covered: PR, head, --paths scope, --allow-pending and the dispatch run. A merged PR
-# whose head is the stored verdict's head keeps that verdict.
-verdict=$(jq -c --arg p "$paths" --argjson ap "$allow_pending" --arg run "$run" '
+# The verdict names what it covered: PR, head, base, --paths scope, --allow-pending, the dispatch run and the
+# required checks (null: unreadable, so every check counted as required). status.sh judges later checks by that set.
+# A merged PR whose head is the stored verdict's head keeps that verdict and its outcome. Fields an older verdict
+# lacks are filled from the PR record: the base it merged into, the required set read now, and, for a missing time,
+# the head commit's date (READY ran after that commit, so the earlier time counts more events against it).
+verdict=$(jq -c --arg p "$paths" --argjson ap "$allow_pending" --arg run "$run" --argjson req "$required" '
   {ok, pr, head, paths: ($p | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != ""))),
-   allow_pending: ($ap == 1), run: (if $run == "" then null else $run end), at: .checked_at, blockers}' <<<"$result")
+   allow_pending: ($ap == 1), run: (if $run == "" then null else $run end), base, required: $req, at: .checked_at, blockers}' <<<"$result")
 if [ -n "$prior" ] && [ "$(jq -r '.merged' "$tmp/pr")" = "true" ] && [ "$(jq -r '.head' <<<"$prior")" = "$head" ]; then
-  verdict="$prior"; echo "ready.sh: the PR is merged at the head the stored verdict checked; that verdict is kept" >&2
+  verdict=$(jq -c --arg base "$base" --argjson req "$required" --arg hd "$hd" '
+    (if (.base | type) != "string" or .base == "" then .base = $base else . end)
+    | (if has("required") then . else .required = $req end)
+    | (if (.at | type) != "string" and $hd != "" then .at = $hd else . end)' <<<"$prior") \
+    || unreadable "could not fill in the stored verdict"
+  echo "ready.sh: the PR is merged at the head the stored verdict checked; that verdict is kept" >&2
 fi
 if [ -n "$key" ] && [ "$(jq -r .state <<<"$d")" != "accepted" ]; then
   record "$verdict" own || unreadable "could not record the verdict in $sfile"

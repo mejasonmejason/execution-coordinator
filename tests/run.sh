@@ -29,9 +29,10 @@ cat > "$BIN/gh" <<'STUB'
 #!/usr/bin/env bash
 # Fixture-backed gh: `gh api <path>` and `gh pr view`. A missing fixture file means HTTP 404.
 # Every call is logged to $STUB_DIR/calls.log. A $STUB_DIR/side.sh runs once, at the start of the next call.
+# -i prints a status line and a Date header ($STUB_DATE, else the current time) before the body, as gh does.
 echo "$*" >> "$STUB_DIR/calls.log"
 if [ -f "$STUB_DIR/side.sh" ]; then mv "$STUB_DIR/side.sh" "$STUB_DIR/side.run"; bash "$STUB_DIR/side.run"; fi
-jqf=""; path=""; sub="$1"; shift
+jqf=""; path=""; inc=0; sub="$1"; shift
 if [ "$sub" = "pr" ]; then
   echo "${GH_HOST:-} $*" >> "$STUB_DIR/prview.log"
   [ "${STUB_PRVIEW:-0}" = "1" ] || { echo "no pull requests found" >&2; exit 1; }
@@ -40,7 +41,7 @@ if [ "$sub" = "pr" ]; then
 fi
 while [ $# -gt 0 ]; do
   case "$1" in
-    --hostname|-X|-f|-F) shift 2;; --jq|-q) jqf="$2"; shift 2;; --paginate) shift;;
+    --hostname|-X|-f|-F) shift 2;; --jq|-q) jqf="$2"; shift 2;; --paginate) shift;; -i|--include) inc=1; shift;;
     -*) shift;; *) [ -z "$path" ] && path="$1"; shift;;
   esac
 done
@@ -53,10 +54,12 @@ case "$path" in
   */ccr/review_threads) f=threads.json;;
   */pulls/*/comments*) f=rcomments.json;;
   */issues/*/comments*) f=icomments.json;;
+  */issues/*/events*) f=events.json;;
   */protection/required_status_checks) f=required.json;;
   */rules/branches/*) f=rules.json;;
   */check-runs*) f=runs.json;;
-  */status) f=status.json;;
+  */status|*/status\?*) f=status.json;;
+  */commits/*) f=commit.json;;
   */reviews*) f=reviews.json;;
   */files*) f=files.json;;
   */compare/*) f=compare.json;;
@@ -64,6 +67,7 @@ case "$path" in
   *) f=none;;
 esac
 [ -f "$STUB_DIR/$f" ] || { echo "gh: Not Found (HTTP 404) $path" >&2; exit 1; }
+[ "$inc" = 0 ] || printf 'HTTP/2.0 200 OK\r\nContent-Type: application/json\r\nDate: %s\r\n\r\n' "${STUB_DATE:-$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S GMT')}"
 if [ -n "$jqf" ]; then jq -rc "$jqf" "$STUB_DIR/$f"; else cat "$STUB_DIR/$f"; fi
 STUB
 chmod +x "$BIN/gh"; export PATH="$BIN:$PATH"
@@ -79,6 +83,7 @@ fixtures() {
     {"name":"lint","status":"completed","conclusion":"failure","started_at":"2026-01-01T00:00:00Z","html_url":"u2"}]}' > "$STUB_DIR/runs.json"
   echo '{"statuses":[]}' > "$STUB_DIR/status.json"
   echo '[]' > "$STUB_DIR/reviews.json"
+  echo '[]' > "$STUB_DIR/events.json"
   echo '[{"filename":"src/a.ts","status":"modified"},{"filename":"tests/x.test.ts","status":"removed"},
     {"filename":".github/workflows/ci.yml","status":"modified"},{"filename":"docs/readme.md","status":"added"}]' > "$STUB_DIR/files.json"
   echo '{"status":"ahead"}' > "$STUB_DIR/compare.json"
@@ -566,7 +571,8 @@ t "$(sj '.dispatches.bg.paths | join(",")')" "$ALL" "accepted: the refused chang
 # A READY recorded while acceptance reads the PR head is not erased (compare-and-swap).
 fixtures; echo '[]' > "$STUB_DIR/files.json"
 "$st" dispatch bw --pr "$U" --paths "$ALL" >/dev/null; "$ready" --key bw >/dev/null
-printf '%s\n' "echo '[{\"state\":\"CHANGES_REQUESTED\",\"user\":{\"login\":\"rev\"}}]' > '$STUB_DIR/reviews.json'" \
+# GitHub stamps every submitted review; an old stamp keeps the acceptance event check from refusing before the swap.
+printf '%s\n' "echo '[{\"state\":\"CHANGES_REQUESTED\",\"user\":{\"login\":\"rev\"},\"submitted_at\":\"2026-01-01T00:00:00Z\"}]' > '$STUB_DIR/reviews.json'" \
   "cd '$R' && '$ready' --key bw >/dev/null 2>&1" > "$STUB_DIR/side.sh"
 out=$("$st" dispatch bw --state accepted 2>&1); rc=$?
 t "$rc" 5 "race: accepted refused (exit 5) when the record changed during the head read"
@@ -640,6 +646,162 @@ acc bf; t $? 0 "forms: accepted after equivalent PR and path changes"
 # An accepted dispatch with an old-shape verdict still takes --note.
 ed ".dispatches.bl = {state:\"accepted\", pr:\"$U\", ready:{ok:true, head:\"$H\"}}"
 "$st" dispatch bl --note "merged, verified" >/dev/null 2>&1; t $? 0 "legacy: an accepted old-shape dispatch takes --note"
+
+# ---- a READY verdict goes stale: later reviews, checks and statuses, a retarget, no --paths scope (#1, #39) ----
+fixtures; echo '[]' > "$STUB_DIR/files.json"
+vat() { sj ".dispatches[\"$1\"].ready.at"; }
+later() { jq -rn --arg t "$(vat "$1")" '$t | fromdate + 1 | todate'; }
+"$st" dispatch sp --pr "$U" >/dev/null; "$ready" --key sp >/dev/null; t $? 0 "stale: READY passes with no --paths scope"
+out=$("$st" dispatch sp --state accepted 2>&1); t $? 4 "stale: accepted refused when the dispatch has no --paths scope"
+has "$out" "has no --paths scope, so READY checked no scope" "stale: the refusal names the missing scope"
+"$st" dispatch sr --pr "$U" --paths "$ALL" >/dev/null; "$ready" --key sr >/dev/null
+t "$(sj .dispatches.sr.ready.base)" main "stale: the verdict records the PR base"
+echo "[{\"state\":\"CHANGES_REQUESTED\",\"user\":{\"login\":\"rev\"},\"submitted_at\":\"$(later sr)\"}]" > "$STUB_DIR/reviews.json"
+: > "$STUB_DIR/calls.log"; out=$("$st" dispatch sr --state accepted 2>&1); t $? 4 "stale: accepted refused after a review newer than READY"
+has "$out" "not newer than the review changes_requested by rev at $(later sr)" "stale: the refusal names the newer review"
+has "$out" "run bash scripts/ready.sh --key sr first" "stale: the refusal says to re-run READY"
+has "$(cat "$STUB_DIR/calls.log")" "repos/o/r/commits/$H/check-runs" "stale: acceptance reads the check runs of the PR head"
+# A dismissed review keeps its first submitted_at, so a dismissal is timed by its review_dismissed event (Codex on #49).
+echo "[{\"state\":\"DISMISSED\",\"user\":{\"login\":\"rev\"},\"submitted_at\":\"2026-01-01T00:00:00Z\"}]" > "$STUB_DIR/reviews.json"
+echo "[{\"event\":\"review_dismissed\",\"actor\":{\"login\":\"lead\"},\"created_at\":\"$(later sr)\"}]" > "$STUB_DIR/events.json"
+out=$("$st" dispatch sr --state accepted 2>&1); t $? 4 "stale: an approval from before READY dismissed after READY is refused"
+has "$out" "not newer than the review dismissed by lead at $(later sr)" "stale: the refusal names the dismissal"
+echo '[{"event":"review_dismissed","actor":{"login":"lead"},"created_at":"2026-01-01T00:00:00Z"},{"event":"labeled","created_at":"2099-01-01T00:00:00Z"}]' > "$STUB_DIR/events.json"
+acc sr; t $? 0 "stale: a dismissal before READY and other later events do not count"
+echo '[]' > "$STUB_DIR/events.json"
+echo "[{\"state\":\"CHANGES_REQUESTED\",\"user\":{\"login\":\"rev\"}}]" > "$STUB_DIR/reviews.json"
+"$st" dispatch sr --state awaiting-acceptance >/dev/null 2>&1
+out=$("$st" dispatch sr --state accepted 2>&1); t $? 4 "stale: a review that requests changes with no time is refused"
+has "$out" "has a review changes_requested by rev with no time to compare with READY" "stale: the refusal names the untimed review"
+echo "[{\"state\":\"PENDING\",\"user\":{\"login\":\"rev\"},\"submitted_at\":\"$(later sr)\"}]" > "$STUB_DIR/reviews.json"
+acc sr; t $? 0 "stale: a pending (unsubmitted) review does not count"
+# The usual order is READY, then an approval, then the merge; on a merged PR READY keeps the old verdict (Codex on #49).
+fixtures; echo '[]' > "$STUB_DIR/files.json"
+"$st" dispatch sa --pr "$U" --paths "$ALL" >/dev/null; "$ready" --key sa >/dev/null
+echo "[{\"state\":\"APPROVED\",\"user\":{\"login\":\"rev\"},\"submitted_at\":\"$(later sa)\"}]" > "$STUB_DIR/reviews.json"
+setj pr.json '.state = "closed" | .merged = true'; "$ready" --key sa >/dev/null 2>&1
+acc sa; t $? 0 "stale: an approval after READY, then a merge, is accepted"
+fixtures; echo '[]' > "$STUB_DIR/files.json"
+"$st" dispatch sm --pr "$U" --paths "$ALL" >/dev/null; "$ready" --key sm >/dev/null
+echo "[{\"state\":\"CHANGES_REQUESTED\",\"user\":{\"login\":\"rev\"},\"submitted_at\":\"$(later sm)\"}]" > "$STUB_DIR/reviews.json"
+setj pr.json '.state = "closed" | .merged = true'; "$ready" --key sm >/dev/null 2>&1
+acc sm; t $? 4 "stale: changes requested after READY, then a merge, is still refused after a post-merge READY"
+fixtures; echo '[]' > "$STUB_DIR/files.json"
+"$st" dispatch sg --pr "$U" --paths "$ALL" >/dev/null; "$ready" --key sg >/dev/null
+setj runs.json ".check_runs[0].completed_at = \"$(later sg)\""
+echo "{\"statuses\":[{\"context\":\"deploy\",\"state\":\"success\",\"updated_at\":\"$(later sg)\"}]}" > "$STUB_DIR/status.json"
+acc sg; t $? 0 "stale: a green re-run and a success status after READY do not block"
+setj runs.json ".check_runs[0].status = \"in_progress\" | .check_runs[0].conclusion = null | .check_runs[0].started_at = \"$(later sg)\""
+"$st" dispatch sg --state awaiting-acceptance >/dev/null 2>&1
+out=$("$st" dispatch sg --state accepted 2>&1); t $? 4 "stale: a check re-run still running after READY is refused"
+has "$out" "check build in_progress" "stale: the refusal names the running check"
+setj runs.json '.check_runs[0] = {"name":"build","status":"queued","conclusion":null,"started_at":null,"completed_at":null,"html_url":"u1"}'
+out=$("$st" dispatch sg --state accepted 2>&1); t $? 4 "stale: a queued check with no times after READY is refused"
+has "$out" "has the required check build queued on the PR head after READY; wait for it to finish" "stale: the refusal names the queued check"
+fixtures; echo '[]' > "$STUB_DIR/files.json"
+"$st" dispatch se --pr "$U" --paths "$ALL" >/dev/null; "$ready" --key se >/dev/null
+# READY takes its time before its first read, so a review stamped in the same second may have landed during the run.
+echo "[{\"state\":\"CHANGES_REQUESTED\",\"user\":{\"login\":\"rev\"},\"submitted_at\":\"$(vat se)\"}]" > "$STUB_DIR/reviews.json"
+out=$("$st" dispatch se --state accepted 2>&1); t $? 4 "stale: changes requested in the same second as READY is refused"
+has "$out" "not newer than the review changes_requested by rev at $(vat se)" "stale: the refusal names the same-second review"
+echo '[]' > "$STUB_DIR/reviews.json"
+# Checks count as READY counted them: the verdict records the required set; an optional check only warns there.
+"$st" dispatch sc --pr "$U" --paths "$ALL" >/dev/null; "$ready" --key sc >/dev/null
+t "$(jq -c '.dispatches.sc.ready.required' "$R/.coordinator/status.json")" '["build"]' "stale: the verdict records the required checks"
+setj runs.json ".check_runs[1].completed_at = \"$(later sc)\""
+acc sc; t $? 0 "stale: an optional check that failed after READY does not refuse"
+"$st" dispatch sc --state awaiting-acceptance >/dev/null 2>&1
+setj runs.json ".check_runs[0].conclusion = \"failure\" | .check_runs[0].completed_at = \"$(later sc)\""
+out=$("$st" dispatch sc --state accepted 2>&1); t $? 4 "stale: accepted refused after a required check that failed after READY"
+has "$out" "not newer than the check build completed at $(later sc)" "stale: the refusal names the failed required check"
+ed '.dispatches.sc.ready.required = null'
+setj runs.json '.check_runs[0].conclusion = "success"'
+out=$("$st" dispatch sc --state accepted 2>&1); t $? 4 "stale: a verdict with no required set counts every check"
+has "$out" "not newer than the check lint completed at $(later sc)" "stale: the optional check counts when READY could not tell"
+fixtures; echo '[]' > "$STUB_DIR/files.json"
+echo '{"contexts":["build","deploy"]}' > "$STUB_DIR/required.json"
+echo '{"statuses":[{"context":"deploy","state":"success","updated_at":"2026-01-01T00:00:00Z"}]}' > "$STUB_DIR/status.json"
+"$st" dispatch ss --pr "$U" --paths "$ALL" >/dev/null; "$ready" --key ss >/dev/null
+echo "{\"statuses\":[{\"context\":\"deploy\",\"state\":\"failure\",\"updated_at\":\"$(later ss)\"}]}" > "$STUB_DIR/status.json"
+out=$("$st" dispatch ss --state accepted 2>&1); t $? 4 "stale: accepted refused after a required commit status newer than READY"
+has "$out" "not newer than the status deploy failure at $(later ss)" "stale: the refusal names the newer status"
+has "$(cat "$STUB_DIR/calls.log")" "repos/o/r/commits/$H/status?per_page=100" "stale: acceptance pages the commit statuses"
+echo "{\"statuses\":[{\"context\":\"deploy\",\"state\":\"success\",\"updated_at\":\"2026-01-01T00:00:00Z\"},
+  {\"context\":\"preview\",\"state\":\"pending\",\"updated_at\":\"$(later ss)\"}]}" > "$STUB_DIR/status.json"
+acc ss; t $? 0 "stale: an optional commit status after READY does not refuse"
+fixtures; echo '[]' > "$STUB_DIR/files.json"
+for f in reviews events runs status; do
+  "$st" dispatch "su$f" --pr "$U" --paths "$ALL" >/dev/null; "$ready" --key "su$f" >/dev/null
+  rm "$STUB_DIR/$f.json"; out=$("$st" dispatch "su$f" --state accepted 2>&1); t $? 4 "stale: accepted refused when the $f read fails"
+  has "$out" "cannot confirm nothing changed after READY" "stale: a failed $f read fails closed"
+  fixtures; echo '[]' > "$STUB_DIR/files.json"
+done
+"$st" dispatch sb --pr "$U" --paths "$ALL" >/dev/null; "$ready" --key sb >/dev/null
+setj pr.json '.base.ref = "feat/a"'
+out=$("$st" dispatch sb --state accepted 2>&1); t $? 4 "stale: accepted refused after the PR was retargeted"
+has "$out" "PR base changed from main to feat/a after READY" "stale: the refusal names the base change"
+setj pr.json '.base.ref = "main"'
+for e in 'del(.at)' '.at = "yesterday"' 'del(.base)' '.base = ""'; do
+  "$ready" --key sb >/dev/null; ed ".dispatches.sb.ready |= ($e)"; acc sb; t $? 4 "stale: accepted refused on a verdict with $e"
+done
+"$ready" --key sb >/dev/null; acc sb; t $? 0 "stale: accepted after a fresh READY with nothing newer"
+# The verdict time is GitHub's clock, read before READY's first read, so a fast local clock or a slow run hides nothing.
+fixtures; echo '[]' > "$STUB_DIR/files.json"
+"$st" dispatch sd --pr "$U" --paths "$ALL" >/dev/null
+STUB_DATE="Wed, 01 Jan 2031 00:00:00 GMT" "$ready" --key sd >/dev/null; t "$(vat sd)" 2031-01-01T00:00:00Z "time: the verdict time is GitHub's Date header"
+echo '[{"state":"CHANGES_REQUESTED","user":{"login":"rev"},"submitted_at":"2031-01-01T00:00:00Z"}]' > "$STUB_DIR/reviews.json"
+acc sd; t $? 4 "time: changes requested at GitHub's verdict time is refused, whatever the local clock says"
+echo '[]' > "$STUB_DIR/reviews.json"
+STUB_DATE="soon" "$ready" --key sd >/dev/null; [[ "$(vat sd)" < 2031 ]]; t $? 0 "time: with no readable Date header the verdict takes the local time"
+# A required check that fails while READY runs (after READY read the checks) lands after the verdict time.
+fixtures; echo '[]' > "$STUB_DIR/files.json"
+"$st" dispatch rx --pr "$U" --paths "$ALL" >/dev/null
+cat > "$STUB_DIR/side.sh" <<SIDE
+case "\$(tail -n 1 '$STUB_DIR/calls.log')" in
+  *pulls/7/reviews*) jq --arg t "\$(date -u +%Y-%m-%dT%H:%M:%SZ)" '.check_runs[0] |= (.conclusion = "failure" | .completed_at = \$t)' \
+       '$STUB_DIR/runs.json' > '$STUB_DIR/runs.tmp' && mv '$STUB_DIR/runs.tmp' '$STUB_DIR/runs.json';;
+  *) cp '$STUB_DIR/side.run' '$STUB_DIR/side.sh';;
+esac
+SIDE
+"$ready" --key rx >/dev/null; t $? 0 "race: READY passes when a required check fails after READY read the checks"
+t "$(jq -r '.check_runs[0].conclusion' "$STUB_DIR/runs.json")" failure "race: the check failed during the READY run"
+out=$("$st" dispatch rx --state accepted 2>&1); t $? 4 "race: a required check that failed during the READY run refuses acceptance"
+has "$out" "check build completed" "race: the refusal names the check"
+# An optional check pending at READY that fails later, then a merge: READY keeps the old verdict, which still accepts.
+fixtures; echo '[]' > "$STUB_DIR/files.json"
+setj runs.json '.check_runs[1] |= (.status = "in_progress" | .conclusion = null)'
+"$st" dispatch so --pr "$U" --paths "$ALL" >/dev/null; "$ready" --key so >/dev/null; t $? 0 "optional: READY passes with an optional check pending"
+acc so; t $? 0 "optional: an optional check still running does not refuse"
+"$st" dispatch so --state awaiting-acceptance >/dev/null 2>&1
+setj runs.json ".check_runs[1] |= (.status = \"completed\" | .conclusion = \"failure\" | .completed_at = \"$(later so)\")"
+setj pr.json '.state = "closed" | .merged = true'; "$ready" --key so >/dev/null 2>&1
+acc so; t $? 0 "optional: an optional check that failed after READY, then a merge, is accepted"
+fixtures; echo '[]' > "$STUB_DIR/files.json"
+"$st" dispatch sq --pr "$U" --paths "$ALL" >/dev/null; "$ready" --key sq >/dev/null
+setj runs.json ".check_runs[0] |= (.conclusion = \"failure\" | .completed_at = \"$(later sq)\")"
+setj pr.json '.state = "closed" | .merged = true'; "$ready" --key sq >/dev/null 2>&1
+acc sq; t $? 4 "required: a required check that failed after READY, then a merge, is still refused"
+# A verdict stored before READY recorded base and required checks: on a merged PR, READY fills them in and keeps the
+# outcome; on an open PR it stays refused until READY runs again.
+fixtures; echo '[]' > "$STUB_DIR/files.json"
+"$st" dispatch lg --pr "$U" --paths "$ALL" >/dev/null; "$ready" --key lg >/dev/null
+ed '.dispatches.lg.ready |= del(.base, .required)'
+acc lg; t $? 4 "legacy: a verdict with no base on an open PR is refused"
+setj pr.json '.state = "closed" | .merged = true'
+out=$("$st" dispatch lg --state accepted 2>&1); t $? 4 "legacy: a verdict with no base on a merged PR is refused before READY fills it"
+has "$out" "does not record the PR base" "legacy: the refusal names the missing base"
+"$ready" --key lg >/dev/null 2>&1
+t "$(sj '.dispatches.lg.ready | [.ok, .base, (.required | join(","))] | join(" ")')" "true main build" "legacy: READY on a merged PR fills in base and required checks"
+acc lg; t $? 0 "legacy: the filled-in verdict on a merged PR is accepted"
+"$st" dispatch ln --pr "$U" --paths "$ALL" >/dev/null
+ed ".dispatches.ln.ready = {ok:true, key:\"ln\", pr:\"$U\", head:\"$H\", paths:(\"$ALL\" | split(\",\")), allow_pending:false, run:null, blockers:[]}"
+echo '{"commit":{"committer":{"date":"2026-01-02T00:00:00Z"}}}' > "$STUB_DIR/commit.json"
+"$ready" --key ln >/dev/null 2>&1; t "$(sj .dispatches.ln.ready.at)" 2026-01-02T00:00:00Z "legacy: a verdict with no time takes the head commit's date"
+acc ln; t $? 0 "legacy: an untimed verdict on a merged PR is accepted when nothing turned it after the head commit"
+"$st" dispatch lf --pr "$U" --paths "$ALL" >/dev/null
+ed ".dispatches.lf.ready = {ok:false, key:\"lf\", pr:\"$U\", head:\"$H\", paths:(\"$ALL\" | split(\",\")), allow_pending:false, run:null, at:\"2026-01-02T00:00:00Z\", blockers:[\"x\"]}"
+"$ready" --key lf >/dev/null 2>&1; t "$(sj .dispatches.lf.ready.ok)" false "legacy: filling in a failed verdict keeps it failed"
+acc lf; t $? 4 "legacy: a failed verdict on a merged PR stays refused"
 
 # ---- READY run tokens, lock ownership, post-merge re-checks (#44) ---------------------------------------------
 fixtures; echo '[]' > "$STUB_DIR/files.json"
