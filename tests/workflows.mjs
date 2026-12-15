@@ -90,7 +90,7 @@ for (const f of files) {
   })
   const has = (k, n) => out.actions.some(a => a.kind === k && (a.pr === n || a.task === n))
   t(has('merge-candidate', 1), 'sweep: READY + refutation failed + nothing below = merge-candidate')
-  t(out.actions.find(a => a.pr === 1 && a.kind === 'merge-candidate').head_sha === 'sha1', 'sweep: merge-candidate carries the audited head')
+  t((out.actions.find(a => a.pr === 1 && a.kind === 'merge-candidate') || {}).head_sha === 'sha1', 'sweep: merge-candidate carries the audited head')
   t(has('hold', 2) && !has('merge-candidate', 2), 'sweep: READY above a NOT READY stack parent is held, not merged')
   t(has('route-to-owner', 3), 'sweep: an ACTION row routes to the PR owner')
   t(!calls.some(c => c.opts.label === 'refute:#3'), 'sweep: no skeptic runs on a NOT READY PR')
@@ -144,19 +144,41 @@ for (const f of files) {
   t(has4('investigate-ready', 32) && !has4('merge-candidate', 32), 'sweep: a skeptic that throws is investigated, never merged')
 
   // #21: a skeptic that read a cut-off diff is unverified, never a pass.
-  const inv5 = { prs: [pr(41), pr(42), pr(43)], tasks: [] }
-  const rf5 = { 41: { refuted: false, status: 'supported', evidence: 'ok [... diff truncated ...]', diff_complete: false },
-    42: { refuted: false, status: 'supported', evidence: 'ok' }, 43: { refuted: false, status: 'supported', evidence: 'ok', diff_complete: true } }
+  const ok = { refuted: false, status: 'supported', evidence: 'ok' }
+  const rf5 = {
+    41: { ...ok, evidence: 'ok [... diff truncated ...]', diff_complete: false },
+    42: ok,                                                                       // diff_complete omitted
+    43: { ...ok, diff_complete: true },
+    44: { ...ok, diff_complete: 'true' },                                         // a string is not the boolean
+    45: { ...ok, evidence: 'all gates ok [... diff truncated ...]', diff_complete: true },   // contradicts itself
+    46: { ...ok, evidence: 'gates ok, no files cited', diff_complete: false },    // cited nothing and did not read it all
+    47: { refuted: true, status: 'unverified', evidence: 'review bot timed out' },
+    48: { refuted: true, status: 'refuted', evidence: 'thread r123 by codex has no reply', diff_complete: false },
+  }
+  const inv5 = { prs: Object.keys(rf5).map(n => pr(+n)), tasks: [] }
   const r5 = await run('coord-sweep.js', { repo: 'o/r' }, label => label === 'discover' ? inv5
     : label.startsWith('audit:#') ? { ...audit, head_sha: 'sha' + label.slice(7) } : label.startsWith('refute:#') ? rf5[label.slice(8)] : 'none')
   const has5 = (k, n) => r5.out.actions.some(a => a.kind === k && a.pr === n)
+  const why5 = n => (r5.out.actions.find(a => a.pr === n && a.kind === 'investigate-ready') || {}).why || ''
+  const wholeLabel = /did not read the whole diff/
   t(has5('investigate-ready', 41) && !has5('merge-candidate', 41), 'sweep: a supported verdict on a cut-off diff is investigated, never merged')
-  t(/did not read the whole diff/.test(r5.out.actions.find(a => a.pr === 41 && a.kind === 'investigate-ready').why),
-    'sweep: the action says the skeptic did not read the whole diff')
+  t(wholeLabel.test(why5(41)), 'sweep: the action says the skeptic did not read the whole diff')
   t(has5('investigate-ready', 42) && !has5('merge-candidate', 42), 'sweep: a verdict with no diff_complete is investigated, never merged')
   t(has5('merge-candidate', 43), 'sweep: a supported verdict on the whole diff is still a merge candidate')
-  const rp = r5.calls.find(c => c.opts.label === 'refute:#41')
+  t(has5('investigate-ready', 44) && !has5('merge-candidate', 44), 'sweep: diff_complete as the string "true" is not the boolean, never merged')
+  t(has5('investigate-ready', 45) && !has5('merge-candidate', 45) && wholeLabel.test(why5(45)),
+    'sweep: diff_complete=true with the truncation marker in the evidence is not complete, never merged')
+  t(has5('investigate-ready', 46) && !has5('merge-candidate', 46) && wholeLabel.test(why5(46)),
+    'sweep: a supported verdict that cites no files and did not read the whole diff is investigated')
+  t(/^unverified: review bot timed out/.test(why5(47)) && !wholeLabel.test(why5(47)), 'sweep: a timeout keeps its own reason, not the whole-diff label')
+  t(/^refuted: thread r123/.test(why5(48)) && !wholeLabel.test(why5(48)), 'sweep: a concrete refutation keeps its own reason, not the whole-diff label')
+  const rp = r5.calls.find(c => c.opts.label === 'refute:#41') || { prompt: '', opts: { schema: { required: [], properties: {} } } }
   t(/diff_complete=true only/.test(rp.prompt) && /diff truncated/.test(rp.prompt), 'sweep: the skeptic is told to read the whole diff and mark a cut')
+  t(/supported \(no defect\), read the whole base\.\.head diff, every changed file/.test(rp.prompt) && /files you cite are not enough for a pass/.test(rp.prompt) &&
+    /Only a refutation of one specific finding/.test(rp.prompt), 'sweep: a pass needs every changed file; cited files count only for refuting one finding')
+  const dc = (rp.opts.schema.properties && rp.opts.schema.properties.diff_complete) || {}
+  t(/status=supported needs true/.test(dc.description || '') && /every changed file/.test(dc.description || '') &&
+    /Only a refutation of one specific finding/.test(dc.description || ''), 'sweep: the diff_complete description matches the prompt')
   t(rp.opts.schema.required.includes('diff_complete'), 'sweep: the refute schema requires diff_complete')
 
   const dead = await run('coord-sweep.js', { repo: 'o/r' }, () => null)

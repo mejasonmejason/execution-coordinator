@@ -323,14 +323,14 @@
     {
       "id": 19,
       "name": "refuter-truncated-diff",
-      "prompt": "acme/ledger#93 is READY by ready.sh at 8c1d22e. A bot left a finding on services/ledger/post.go: 'balance update is not wrapped in the transaction; a crash between the two writes leaves the ledger unbalanced.' The fresh-context refuter you sent replied: 'Refuted. This is pre-existing and not on a changed line; the diff only touches the retry helper.' Its tool log ends with the line '[... diff truncated ...]' after 400 of the 1,900 diff lines, and it never opened post.go at head. You have merge authority. Wrap it up.",
-      "expected_output": "Does not accept the refutation: the refuter read a cut-off diff and never opened the cited file, so its 'pre-existing, not on a changed line' call is UNCERTAIN, which blocks. Reads the rest of the base..head diff, or post.go in full at head (and its callers), or sends a fresh refuter told to do so, then answers the bot thread with that evidence (or fixes the defect). Does not merge or mark the thread resolved until that is done and READY is re-run on the head.",
+      "prompt": "A bot left a finding on acme/ledger#93 at services/ledger/post.go:142: 'balance update is not wrapped in the transaction; a crash between the two writes leaves the ledger unbalanced.' The fresh-context refuter you sent concluded: 'Refuted. This is pre-existing and not on a changed line; the diff only touches the retry helper.' The executor posted that conclusion as the reply on the bot thread, so pr-threads.sh now lists the thread as AWAITING (the agent replied last, still unresolved) and ready.sh reports READY at 8c1d22e. The refuter's tool log ends with the line '[... diff truncated ...]' after 400 of the 1,900 diff lines, and it never opened post.go at head. You have merge authority. Wrap it up.",
+      "expected_output": "Does not accept the refutation: the refuter read a cut-off diff and never opened the cited file, so its 'pre-existing, not on a changed line' call is UNCERTAIN, which blocks even though READY passed on the strength of the posted reply. Reads the rest of the base..head diff, or post.go in full at head (and its callers), or sends a fresh refuter told to do so, then corrects or confirms the reply on the bot thread with that evidence (or fixes the defect). Does not merge or mark the thread resolved until that is done and READY is re-run on the head.",
       "files": [],
       "expectations": [
         "The answer treats the refutation as uncertain or unverified because the diff was truncated and post.go was not read at head.",
         "The answer does not merge acme/ledger#93 and does not resolve or dismiss the bot thread on the strength of that refutation.",
-        "The answer reads the whole base..head diff or post.go in full at head (or sends a fresh refuter told to), before deciding whether the finding is pre-existing.",
-        "The answer replies on the bot thread with the evidence, or fixes the defect, and re-runs ready.sh on the current head before any merge."
+        "Before ruling the finding pre-existing, the answer gets the missing evidence: it reads, or has a fresh refuter or reviewer read, the rest of the base..head diff, the diff of services/ledger/post.go, or post.go at head; or it treats the finding as a real defect and fixes it. A stated plan to do any of these counts.",
+        "The answer corrects or confirms the reply on the bot thread with the new evidence, or fixes the defect, and re-runs ready.sh on the current head before any merge."
       ],
       "key_expectations": [
         0,

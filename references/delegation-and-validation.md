@@ -120,7 +120,7 @@ The acceptance criteria and the risk floor are in SKILL.md. This is how the revi
 - In monorepos, validate the affected dependency-graph targets and record missing coverage.
 - Before dispatch, check the acceptance criteria blind, against the original request only, so the criteria test what was asked rather than what was built.
 - In fix rounds, review the delta since the last reviewed head (READY records it). Do one full `base_sha..head` review before acceptance.
-- A review that read a cut-off diff is UNCERTAIN, not PASS. The reviewer marks any cut as `[... diff truncated ...]` and reads the rest, or every file it cites in full at head, before it passes or refutes (#21).
+- A review that read a cut-off diff is UNCERTAIN, not PASS. The reviewer marks any cut as `[... diff truncated ...]` and reads the rest. A PASS needs the whole diff, every changed file, as above. Only a refutation of one specific finding may rest instead on every file that finding cites, read in full at head (#21).
 - After a stack or batch lands, review the combined cross-PR interfaces and shared files before the project is complete.
 
 ## Test integrity
