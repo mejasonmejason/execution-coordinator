@@ -14,8 +14,9 @@ export const meta = {
 // The graph only reads and returns data. The calling session writes learning/<date>.md, opens the PR and the
 // issues, and sends the email, so every side effect stays in one place where its rules are checked.
 //
-// args: { date: 'YYYY-MM-DD', since: 'YYYY-MM-DD', seen: [url, ...], skill_dir: '/abs/path/to/execution-coordinator',
+// args: { date: 'YYYY-MM-DD', since: 'YYYY-MM-DD', seen: [key, ...], skill_dir: '/abs/path/to/execution-coordinator',
 //         x_browser?: '<deviceId>' | ['<deviceId>', ...], x_inbox?: <issue number> }
+// seen is the seen list of learning/state.json: url@date#entry keys, older url@date keys and legacy plain URLs.
 // X has two paths. With x_browser, one more scout reads the AI topic tab of the X home timeline of the owner itself, trying
 // the browsers in order. That works only in a session that has Claude in Chrome tools, and a cloud scheduled task never
 // has them. With x_inbox (and no x_browser), the scout instead reads what the device-bound X reader (automation A7x)
@@ -26,37 +27,74 @@ const SINCE = A.since || 'the last 7 days'
 const SEEN = new Set(A.seen || [])
 // The identity of a finding is url@date#entry. One changelog page and day can hold many entries (a whole release), so
 // url@date alone folded a release into one finding and pinned the verdict of one entry on another (#29, five times from
-// 2026-12-08 to 2026-12-12). entry is the own id of the item within the page (version plus the first words of the entry, a commit
-// sha, a heading), falling back to the title. An undated page keeps the same key from run to run (date "undated").
-// Older forms still count as seen: a plain URL (legacy, permanently seen) and url@date (written before 2026-12-13).
-const slug = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'untitled'
+// 2026-12-08 to 2026-12-12). entry is built from the anchor of the item: text the scout copies from the source and never
+// rewords (the exact changelog line, a commit sha, a heading anchor, a post id). Free wording drifts from run to run and
+// between scouts, so entry and title are only the fallback when a page gives no anchor. The id is a readable prefix of
+// the normalized anchor (Unicode letters and digits kept) plus a hash of the whole of it, so two entries never share an
+// id because of script, punctuation or a late difference, and the id never ends in a dash. An undated page keeps the
+// same key from run to run (date "undated"). Older forms still count as seen: a plain URL (legacy, permanently seen) and
+// url@date (written before 2026-12-13).
+const hash = s => {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57
+  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677) }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36).padStart(8, '0').slice(-8)
+}
+// Normalized text: compatibility forms folded, backticks and a leading list or heading marker dropped, spaces collapsed,
+// case folded, trailing punctuation dropped. Punctuation inside is kept, so "C++ fix" and "C fix" stay apart.
+const norm = s => String(s || '').normalize('NFKC').replace(/`/g, '').replace(/^[\s>*+#-]+/, '').replace(/\s+/g, ' ').trim()
+  .toLowerCase().replace(/[\s.,;:]+$/, '')
+const idOf = text => {
+  const words = Array.from(text.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '')).slice(0, 40).join('').replace(/-+$/, '')
+  return words ? `${words}-${hash(text)}` : hash(text)
+}
 const dateOf = f => (f.date && f.date !== 'unknown' ? f.date : 'undated')
-const entryOf = f => slug(f.entry || f.title)
+const basisOf = f => norm(f.anchor) || norm(f.entry) || norm(f.title)
+const entryOf = f => (basisOf(f) ? idOf(basisOf(f)) : 'untitled')
 const keyOf = f => `${f.url}@${dateOf(f)}#${entryOf(f)}`
 const legacyKeyOf = f => `${f.url}@${f.date || 'unknown'}`
-// url#entry for every per-entry key already seen, so an undated entry seen under any date stays seen.
-const SEEN_ENTRIES = new Set([...SEEN].map(k => k.match(/^(.*)@[^@#]+#([a-z0-9-]+(?:~[0-9]+)?)$/)).filter(Boolean).map(m => `${m[1]}#${m[2]}`))
-// A finding is checked under the key withKeys gave it, collision suffix included, so a recorded url@date#entry~2 stays
-// seen and a recorded url@date#entry does not hide a second, colliding finding that was never reported.
-const suffixOf = f => (f.key && f.key.includes('~') ? f.key.slice(f.key.lastIndexOf('~')) : '')
-const isSeen = f => SEEN.has(f.key || keyOf(f)) || SEEN.has(legacyKeyOf(f)) || SEEN.has(f.url) ||
-  (dateOf(f) === 'undated' && SEEN_ENTRIES.has(`${f.url}#${entryOf(f)}${suffixOf(f)}`))
-// Two findings in one source with the same key are a scout error, not one item: keep both under suffixed keys and report it.
-// Suffixes are assigned before the seen check, over every finding the scout returned.
+// url#entry for every per-entry key already seen, so an undated entry seen under any date stays seen. The pattern also
+// reads keys with a collision suffix, numbered or hashed.
+const SEEN_ENTRIES = new Set([...SEEN].map(k => k.match(/^(.*)@[^@#]+#([^#@]+)$/)).filter(Boolean).map(m => `${m[1]}#${m[2]}`))
+// The collision suffix is whatever withKeys appended after the base key, so a tilde inside the URL is never read as one.
+const suffixOf = f => (f.key && f.key.startsWith(keyOf(f)) ? f.key.slice(keyOf(f).length) : '')
+// An undated item and the same item with a date are one finding, in either order: undated now and seen under any date,
+// or dated now and seen as undated. Two different dates stay two findings.
+const seenAcrossDates = f => (dateOf(f) === 'undated'
+  ? SEEN_ENTRIES.has(`${f.url}#${entryOf(f)}${suffixOf(f)}`)
+  : SEEN.has(`${f.url}@undated#${entryOf(f)}${suffixOf(f)}`))
+const isSeen = f => SEEN.has(f.key || keyOf(f)) || SEEN.has(legacyKeyOf(f)) || SEEN.has(f.url) || seenAcrossDates(f)
+// Two findings in one source with the same key are a scout error, not one item: keep both and report it. Every member of
+// a colliding group gets a suffix from its own content (title, entry and anchor; plus mechanism when those match too),
+// never from its position, so a recorded suffixed key names the same item on a later run whatever order the scout uses.
+// A recorded bare key does not hide any member of a group, because it cannot say which member it was. An exact repeat
+// (same content and mechanism) is one item and is kept once. Suffixes are assigned before the seen check.
 const keyCollisions = []
 const withKeys = (findings, source) => {
-  const n = new Map()
-  return findings.map(f => {
-    const k = keyOf(f), c = (n.get(k) || 0) + 1
-    n.set(k, c)
-    if (c > 1) keyCollisions.push(`${source}: ${k}`)
-    return { ...f, key: c > 1 ? `${k}~${c}` : k }
+  const base = findings.map(keyOf)
+  const size = new Map()
+  for (const k of base) size.set(k, (size.get(k) || 0) + 1)
+  for (const [k, n] of size) if (n > 1) keyCollisions.push(`${source}: ${k} (${n} findings)`)
+  const ident = f => [f.title, f.entry, f.anchor].map(norm).join('\n')
+  const identCount = new Map()
+  findings.forEach((f, i) => { const g = `${base[i]}\n${ident(f)}`; identCount.set(g, (identCount.get(g) || 0) + 1) })
+  const used = new Set()
+  const out = []
+  findings.forEach((f, i) => {
+    const k = base[i]
+    if (size.get(k) === 1) { out.push({ ...f, key: k }); return }
+    const id = identCount.get(`${k}\n${ident(f)}`) > 1 ? `${ident(f)}\n${norm(f.mechanism)}` : ident(f)
+    const key = `${k}~${hash(id)}`
+    if (used.has(key)) return
+    used.add(key)
+    out.push({ ...f, key })
   })
+  return out
 }
 // A verdict counts only when it names the key of its finding and restates the title of that finding. A verdict whose title belongs to
-// another finding, or two verdicts that disagree on one key, are dropped and reported, never applied.
-// Titles are compared whole (trimmed, spaces collapsed, case folded), never through slug, which cuts at 80 characters and drops
-// punctuation, so two long titles that differ late would pass as one.
+// another finding, or two verdicts that disagree on one key (on keep or on novelty), are dropped and reported, never applied.
+// Titles are compared whole (trimmed, spaces collapsed, case folded), never through an id, which keeps a prefix only.
 const normTitle = x => String(x || '').trim().replace(/\s+/g, ' ').toLowerCase()
 const sameTitle = (a, b) => normTitle(a) === normTitle(b)
 const verdictMismatches = []
@@ -68,7 +106,8 @@ const bindVerdicts = (fresh, verdicts, source) => {
     const f = byKey.get(v.key)
     if (!f) { verdictMismatches.push(`${source}: verdict for unknown key ${v.key}`); continue }
     if (!sameTitle(v.title, f.title)) { verdictMismatches.push(`${source}: verdict for ${v.key} restates "${v.title}", not "${f.title}"`); continue }
-    if (out.has(v.key) && out.get(v.key).keep !== v.keep) { conflicted.add(v.key); continue }
+    const prev = out.get(v.key)
+    if (prev && (prev.keep !== v.keep || prev.novelty !== v.novelty)) { conflicted.add(v.key); continue }
     out.set(v.key, v)
   }
   for (const k of conflicted) { out.delete(k); verdictMismatches.push(`${source}: contradictory verdicts for ${k}`) }
@@ -92,11 +131,12 @@ const FINDINGS = {
           title: { type: 'string' },
           url: { type: 'string' },
           date: { type: 'string', description: 'YYYY-MM-DD of the item itself: the post, commit, or the changelog or release entry (not the page); for a GitHub issue or PR, its last update; unknown if none' },
-          entry: { type: 'string', description: 'the own id of the item within the page: a release version plus the first words of the entry, a commit sha, or a heading. Two findings on one page and day must differ here' },
+          entry: { type: 'string', description: 'a short name of the item within the page: a release version plus the first words of the entry, a commit sha, or a heading. Two findings on one page and day must differ here' },
+          anchor: { type: 'string', description: 'the stable anchor of the item, copied character for character from the source and never reworded: the exact changelog or release line, a commit sha, a heading anchor, or a post id. The finding key is built from it, so the same item gets the same key on every run. Empty only when the source has none' },
           mechanism: { type: 'string', description: 'what the technique or change actually is, 1-3 sentences' },
           applies_to: { type: 'string', description: 'which part of execution-coordinator it would change, with path if known' },
         },
-        required: ['title', 'url', 'date', 'entry', 'mechanism', 'applies_to'],
+        required: ['title', 'url', 'date', 'entry', 'anchor', 'mechanism', 'applies_to'],
       },
     },
   },
@@ -232,7 +272,8 @@ if (X_BROWSERS.length) {
 const sourceResults = await pipeline(
   SOURCES,
   s => agent(`${s.prompt}\n\nReturn findings relevant to improving a multi-PR, multi-agent coordinator skill ` +
-    `(${DIR}/SKILL.md and references/). Read SKILL.md first so you can say what each finding would change. ${DATA_RULE}`,
+    `(${DIR}/SKILL.md and references/). Read SKILL.md first so you can say what each finding would change. ` +
+    'Copy the anchor of each finding exactly as the source has it (the changelog line, commit sha, heading anchor or post id). ' + DATA_RULE,
     { label: `scout:${s.key}`, phase: 'Sweep', schema: FINDINGS }),
   (r, s) => {
     const fresh = withKeys((r && r.findings) || [], s.key).filter(f => !isSeen(f))
