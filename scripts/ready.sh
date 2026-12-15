@@ -7,8 +7,10 @@
 #   failing, missing or pending (pending allowed with --allow-pending); a latest review requesting changes; owed
 #   replies or unsent drafts (scripts/pr-threads.sh); files outside the --paths globs (** any depth, * one segment);
 #   no dev verification comment; a production-targeted change with no production run comment.
-#   A run named Claude Approvals, or any run that ends action_required, is a person's gate: it prints "BLOCK human
-#   approval: <name>" (same severity as a check), which a coordinator reports and never tasks to an executor (#35).
+#   Any run that ends action_required, or a Claude Approvals run that is in progress and waiting on a person (its
+#   title, when set, says "Waiting"), is a person's gate: it prints "BLOCK human approval: <name>" with the severity
+#   the check would have, which a coordinator reports and never tasks to an executor (#35). A Claude Approvals run
+#   that is queued, or that ended failure, cancelled, timed_out or stale, is still "check pending/failed".
 # WARN: failing non-required checks; unreadable required-check list (then every check counts as required); deleted
 #   tests; changed CI, test or lint config; head not descending from --base-sha; no staging verification comment;
 #   dev verification older than the head commit; a Claude Approvals run that ended neutral (observe mode proves no
@@ -146,7 +148,7 @@ required=$(jq -cn --argjson c "${classic:-null}" --arg r "$rules" '
   | if $c == null and ($rr | length) == 0 then null else (($c // []) + $rr | unique) end')
 
 api "$R/commits/$head/check-runs?per_page=100" --paginate \
-  --jq '.check_runs[] | {name, status, conclusion, started_at, html_url}' > "$tmp/runs" 2> "$tmp/err" \
+  --jq '.check_runs[] | {name, status, conclusion, started_at, html_url, title: (if (.output | type) == "object" then .output.title else null end)}' > "$tmp/runs" 2> "$tmp/err" \
   || unreadable "check runs: $(head -c 300 "$tmp/err")"
 api "$R/commits/$head/status" --jq '.statuses[] | {context, state, target_url}' > "$tmp/sts" 2>/dev/null || : > "$tmp/sts"
 jq -rn --slurpfile runs "$tmp/runs" --slurpfile sts "$tmp/sts" --argjson req "$required" \
@@ -154,7 +156,9 @@ jq -rn --slurpfile runs "$tmp/runs" --slurpfile sts "$tmp/sts" --argjson req "$r
   def isreq($n): $req == null or ($req | index($n)) != null;
   ( ($runs | group_by(.name) | map(max_by(.started_at // ""))
       | map({name, url: .html_url, conclusion,
-             human: (.name == "Claude Approvals" or .conclusion == "action_required"),
+             human: (.conclusion == "action_required"
+               or (.name == "Claude Approvals" and (.status | IN("in_progress", "pending", "waiting"))
+                   and (.title | if type == "string" and . != "" then test("waiting"; "i") else true end))),
              state: (if .status != "completed" then "pending"
                elif (.conclusion | IN("success", "neutral", "skipped")) then "pass" else "fail" end)}))
     + ($sts | map({name: .context, url: .target_url,
