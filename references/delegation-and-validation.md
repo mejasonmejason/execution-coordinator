@@ -39,7 +39,7 @@ bash scripts/status.sh dispatch <key> --state awaiting-acceptance --pr <url>   #
 
 The first form records the branch and the worktree `HEAD` as `base_sha`. `ready.sh --key` reads the PR, owned paths and base from this record, so set `--pr` before acceptance.
 
-A `ready.sh --key` run stores a local verdict for that dispatch key. The verdict records the PR, its head, its base branch, the `--paths` scope, the run id, the `--allow-pending` flag and the time of the check.
+A `ready.sh --key` run stores a local verdict for that dispatch key. The verdict records the PR, its head, its base branch, the `--paths` scope, the run id, the `--allow-pending` flag, the checks READY treated as required, and the time of the check. That time is GitHub's clock (the `Date` header of a PR read), taken before READY's first read, so anything that lands while READY runs counts as after the verdict. When no `Date` header can be read, the time is the local clock, so a local clock that runs fast can hide an event.
 
 `status.sh` refuses `--state accepted` (exit 4) unless all of these are true:
 
@@ -49,14 +49,16 @@ A `ready.sh --key` run stores a local verdict for that dispatch key. The verdict
 - The verdict head is the PR's current head. A merged PR still matches the head it merged at. A PR closed without merging is refused.
 - The dispatch has a `--paths` scope. With none, READY checked no scope.
 - The verdict base is the PR's current base. A retarget voids READY even with no push.
-- Nothing that can turn a pass landed on the head after the verdict: a review that requests changes, a review dismissal (timed by its `review_dismissed` event, because a dismissed review keeps its first submission time), a check run that did not end in success, neutral or skipped, or a commit status that is not success. A check run that has not finished refuses outright, and an event with no usable time counts against the verdict. An approval or a green re-run after READY does not block. Otherwise re-run `ready.sh --key`; on a merged PR that keeps the old verdict, so such a dispatch stays refused and is a human call. A failed read of any of the four is a refusal.
+- Nothing that can turn a pass landed on the head at or after the verdict time: a review that requests changes, a review dismissal (timed by its `review_dismissed` event, because a dismissed review keeps its first submission time), a required check run that did not end in success, neutral or skipped, or a required commit status that is not success. Required means what READY treated as required, the set the verdict records. With no set recorded (the list was unreadable, or an older verdict), every check counts. An optional check never refuses, because READY only warns on it. A required check run that has not finished refuses outright, and an event with no usable time counts against the verdict. An approval or a green re-run after READY does not block. A failed read of any of the four is a refusal.
+
+A verdict is a reading at one time. When anything that can turn a pass lands after it, re-run `ready.sh --key`. That covers changes requested, a dismissal, a failed required check, and a changed base. On a merged PR, `ready.sh` keeps the old verdict and fills in only the fields an older verdict lacks: the base it merged into, the required checks, and a missing time, which becomes the head commit's date. So a dispatch refused for a later event on a merged PR stays refused. Accepting it is a human call.
 
 The verdict follows these rules:
 
 - A change to `--pr`, `--paths` or `--run-id` clears the verdict. Equivalent PR forms and a reordered path list do not.
 - Each `ready.sh --key` run first records `ok=false` with a token for that run. An exit 3 leaves `ok=false` in place. The one exception: when `ready.sh` cannot take the lock, it records nothing.
 - A run writes its final verdict only while its token is still the stored one. When two runs overlap, the run that started later decides.
-- A re-check of a merged PR keeps the stored verdict when the PR head is the head that verdict checked.
+- A re-check of a merged PR keeps the stored verdict and its outcome when the PR head is the head that verdict checked.
 - On an `accepted` dispatch, later updates such as `--note` skip the gate, and `ready.sh --key` keeps the verdict. A `--pr`, `--paths` or `--run-id` change is refused until `--state` moves the dispatch out of `accepted`.
 
 Both scripts write under the `.coordinator/.lock` directory:
