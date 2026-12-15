@@ -195,6 +195,56 @@ has "$out" "required-check list unreadable" "ready: warns when the required list
 fixtures; setj runs.json '.check_runs[0].status = "in_progress"'
 out=$("$ready" "$U" --paths "$ALL"); has "$out" "BLOCK check pending: build" "ready: pending required check blocks"
 "$ready" "$U" --paths "$ALL" --allow-pending >/dev/null; t $? 0 "ready: --allow-pending allows pending checks"
+# A person's gate is labeled as one, never as a CI failure, and keeps its severity (#35).
+CA='{"name":"Claude Approvals","status":"completed","conclusion":"action_required","started_at":"2026-01-02T00:00:00Z","html_url":"u9"}'
+fixtures; echo '{"contexts":["build","Claude Approvals"]}' > "$STUB_DIR/required.json"; setj runs.json ".check_runs += [$CA]"
+out=$("$ready" "$U" --paths "$ALL"); t $? 1 "approvals: a required Claude Approvals waiting on a person is NOT READY"
+has "$out" "BLOCK human approval: Claude Approvals (u9)" "approvals: action_required is labeled a human approval"
+hasnt "$out" "check failed: Claude Approvals" "approvals: a human wait is not called a check failure"
+setj runs.json '.check_runs[2].status = "in_progress" | .check_runs[2].conclusion = null'
+out=$("$ready" "$U" --paths "$ALL"); has "$out" "BLOCK human approval: Claude Approvals" "approvals: an in-progress Claude Approvals is a human approval"
+hasnt "$out" "check pending: Claude Approvals" "approvals: a human wait is not called a pending check"
+"$ready" "$U" --paths "$ALL" --allow-pending >/dev/null; t $? 0 "approvals: --allow-pending treats a pending approval like any pending check"
+setj runs.json '.check_runs[2].status = "completed" | .check_runs[2].conclusion = "neutral"'
+out=$("$ready" "$U" --paths "$ALL"); t $? 0 "approvals: a neutral (observe mode) Claude Approvals does not block, as before"
+has "$out" "WARN  Claude Approvals ended neutral (observe mode): it proves no approval" "approvals: observe mode is flagged as no approval"
+# Only a wait on a person is a human approval: a Claude Approvals run that ended badly or is still queued keeps the
+# check label and the exact verdict it had before (#57 review).
+for c in failure cancelled timed_out stale; do
+  fixtures; echo '{"contexts":["build","Claude Approvals"]}' > "$STUB_DIR/required.json"
+  setj runs.json ".check_runs += [$CA] | .check_runs[2].conclusion = \"$c\""
+  out=$("$ready" "$U" --paths "$ALL"); t $? 1 "approvals: a required Claude Approvals that ended $c is NOT READY"
+  has "$out" "BLOCK check failed: Claude Approvals (u9)" "approvals: a required Claude Approvals that ended $c is a check failure"
+  hasnt "$out" "human approval" "approvals: a Claude Approvals that ended $c is not a human approval"
+  echo '{"contexts":["build"]}' > "$STUB_DIR/required.json"
+  out=$("$ready" "$U" --paths "$ALL"); t $? 0 "approvals: an optional Claude Approvals that ended $c does not block"
+  has "$out" "WARN  check failed: Claude Approvals (u9)" "approvals: an optional Claude Approvals that ended $c warns as a check failure"
+  hasnt "$out" "human approval" "approvals: an optional Claude Approvals that ended $c is not a human approval"
+done
+fixtures; echo '{"contexts":["build","Claude Approvals"]}' > "$STUB_DIR/required.json"
+setj runs.json ".check_runs += [$CA] | .check_runs[2].status = \"completed\" | .check_runs[2].conclusion = null"
+out=$("$ready" "$U" --paths "$ALL"); has "$out" "BLOCK check failed: Claude Approvals" "approvals: a completed Claude Approvals with no conclusion is a check failure"
+setj runs.json '.check_runs[2].status = "queued" | .check_runs[2].conclusion = null'
+out=$("$ready" "$U" --paths "$ALL"); t $? 1 "approvals: a queued required Claude Approvals is NOT READY"
+has "$out" "BLOCK check pending: Claude Approvals" "approvals: a queued Claude Approvals is a pending check"
+hasnt "$out" "human approval" "approvals: a queued Claude Approvals waits on no person yet"
+setj runs.json '.check_runs[2].status = "in_progress" | .check_runs[2].output = {"title":"Evaluating the approvals policy"}'
+out=$("$ready" "$U" --paths "$ALL"); has "$out" "BLOCK check pending: Claude Approvals" "approvals: an in-progress Claude Approvals still computing is a pending check"
+hasnt "$out" "human approval" "approvals: an in-progress Claude Approvals still computing is not a human approval"
+setj runs.json '.check_runs[2].output = {"title":"Waiting on human review from any person (1/2)"}'
+out=$("$ready" "$U" --paths "$ALL"); t $? 1 "approvals: a required Claude Approvals waiting on review is NOT READY"
+has "$out" "BLOCK human approval: Claude Approvals (u9)" "approvals: an in-progress Claude Approvals waiting on review is a human approval"
+"$ready" "$U" --paths "$ALL" --allow-pending >/dev/null; t $? 0 "approvals: --allow-pending still allows a waiting Claude Approvals, as before"
+fixtures; setj runs.json '.check_runs += [{"name":"deploy","status":"completed","conclusion":"action_required","started_at":"2026-01-01T00:00:00Z","html_url":"u8"}]'
+out=$("$ready" "$U" --paths "$ALL"); t $? 0 "approvals: an optional action_required check does not block, as before"
+has "$out" "WARN  human approval: deploy (u8)" "approvals: action_required on any check is a human approval"
+fixtures; setj runs.json '.check_runs[0].conclusion = "action_required"'
+out=$("$ready" "$U" --paths "$ALL"); has "$out" "BLOCK human approval: build (u1)" "approvals: any required run ending action_required is a human approval"
+fixtures; setj runs.json '.check_runs[1].conclusion = "action_required"'
+out=$("$ready" "$U" --paths "$ALL"); t $? 0 "approvals: a non-required action_required run does not block"
+has "$out" "WARN  human approval: lint" "approvals: a non-required action_required run warns as a human approval"
+fixtures; setj runs.json '.check_runs[0].conclusion = "failure"'
+out=$("$ready" "$U" --paths "$ALL"); has "$out" "BLOCK check failed: build" "approvals: a real build failure is still a check failure"
 fixtures; setj runs.json '.check_runs += [{"name":"build","status":"completed","conclusion":"failure","started_at":"2025-01-01T00:00:00Z"}]'
 "$ready" "$U" --paths "$ALL" >/dev/null; t $? 0 "ready: only the latest run per check counts"
 fixtures; echo '[{"state":"CHANGES_REQUESTED","user":{"login":"rev"}},{"state":"COMMENTED","user":{"login":"rev"}}]' > "$STUB_DIR/reviews.json"

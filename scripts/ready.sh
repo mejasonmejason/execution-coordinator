@@ -7,9 +7,14 @@
 #   failing, missing or pending (pending allowed with --allow-pending); a latest review requesting changes; owed
 #   replies or unsent drafts (scripts/pr-threads.sh); files outside the --paths globs (** any depth, * one segment);
 #   no dev verification comment; a production-targeted change with no production run comment.
+#   Any run that ends action_required, or a Claude Approvals run that is in progress and waiting on a person (its
+#   title, when set, says "Waiting"), is a person's gate: it prints "BLOCK human approval: <name>" with the severity
+#   the check would have, which a coordinator reports and never tasks to an executor (#35). A Claude Approvals run
+#   that is queued, or that ended failure, cancelled, timed_out or stale, is still "check pending/failed".
 # WARN: failing non-required checks; unreadable required-check list (then every check counts as required); deleted
 #   tests; changed CI, test or lint config; head not descending from --base-sha; no staging verification comment;
-#   dev verification older than the head commit.
+#   dev verification older than the head commit; a Claude Approvals run that ended neutral (observe mode proves no
+#   approval).
 # --key K reads pr, paths and base_sha from dispatch K in <git root>/.coordinator/status.json (scripts/status.sh)
 #   and records the verdict there with the key, PR, head, base, paths, --allow-pending, run_id, required checks and
 #   check time (GitHub's clock, read before the first PR read) it covered, which `status.sh dispatch K --state
@@ -155,14 +160,18 @@ required=$(jq -cn --argjson c "${classic:-null}" --arg r "$rules" '
   | if $c == null and ($rr | length) == 0 then null else (($c // []) + $rr | unique) end')
 
 api "$R/commits/$head/check-runs?per_page=100" --paginate \
-  --jq '.check_runs[] | {name, status, conclusion, started_at, html_url}' > "$tmp/runs" 2> "$tmp/err" \
+  --jq '.check_runs[] | {name, status, conclusion, started_at, html_url, title: (if (.output | type) == "object" then .output.title else null end)}' > "$tmp/runs" 2> "$tmp/err" \
   || unreadable "check runs: $(head -c 300 "$tmp/err")"
 api "$R/commits/$head/status" --jq '.statuses[] | {context, state, target_url}' > "$tmp/sts" 2>/dev/null || : > "$tmp/sts"
 jq -rn --slurpfile runs "$tmp/runs" --slurpfile sts "$tmp/sts" --argjson req "$required" \
       --argjson ap "$allow_pending" --arg h9 "${head:0:9}" '
   def isreq($n): $req == null or ($req | index($n)) != null;
   ( ($runs | group_by(.name) | map(max_by(.started_at // ""))
-      | map({name, url: .html_url, state: (if .status != "completed" then "pending"
+      | map({name, url: .html_url, conclusion,
+             human: (.conclusion == "action_required"
+               or (.name == "Claude Approvals" and (.status | IN("in_progress", "pending", "waiting"))
+                   and (.title | if type == "string" and . != "" then test("waiting"; "i") else true end))),
+             state: (if .status != "completed" then "pending"
                elif (.conclusion | IN("success", "neutral", "skipped")) then "pass" else "fail" end)}))
     + ($sts | map({name: .context, url: .target_url,
                state: (if .state == "success" then "pass" elif .state == "pending" then "pending" else "fail" end)}))
@@ -170,8 +179,13 @@ jq -rn --slurpfile runs "$tmp/runs" --slurpfile sts "$tmp/sts" --argjson req "$r
   | ( ($req // [])[] | select(. as $n | ($checks | map(.name) | index($n)) == null)
       | "B required check \"\(.)\" has not reported on \($h9)" ),
     ( $checks[]
-      | if .state == "fail" then (if isreq(.name) then "B" else "W" end) + " check failed: \(.name)\(if .url then " (\(.url))" else "" end)"
+      | (if .url then " (\(.url))" else "" end) as $u
+      | if .human and .state != "pass" and (.state == "fail" or (isreq(.name) and $ap == 0))
+          then (if .state == "fail" and (isreq(.name) | not) then "W" else "B" end) + " human approval: \(.name)\($u)"
+        elif .state == "fail" then (if isreq(.name) then "B" else "W" end) + " check failed: \(.name)\($u)"
         elif .state == "pending" and isreq(.name) and $ap == 0 then "B check pending: \(.name)"
+        elif .name == "Claude Approvals" and .conclusion == "neutral"
+          then "W Claude Approvals ended neutral (observe mode): it proves no approval\($u)"
         else empty end ),
     ( if $req == null then "W required-check list unreadable; treated every check as required" else empty end )' >> "$tmp/v" \
   || unreadable "could not evaluate the checks"
