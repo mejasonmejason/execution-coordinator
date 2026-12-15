@@ -170,7 +170,7 @@ for (const f of files) {
     if (label.startsWith('skeptic:')) {
       const items = JSON.parse(prompt.slice(prompt.indexOf('[')))
       skepticInputs[label] = items.map(i => i.url)
-      return { verdicts: items.map(i => ({ ...verdict(i.url), key: i.key })) }
+      return { verdicts: items.map(i => ({ ...verdict(i.url), key: i.key, title: i.title })) }
     }
     if (label === 'proposer') return { headline: 'h', learned: [], proposals: [], for_work_agents: [] }
     if (label === 'critic') return 'none'
@@ -185,6 +185,8 @@ for (const f of files) {
   t(out.report && out.report.headline === 'h' && out.critique === 'none', 'learning: proposer and critic run when findings survive')
   t(calls.filter(c => c.opts.label !== 'critic').every(c => c.opts.schema), 'learning: every node but the critic has a schema')
   t(calls.filter(c => c.opts.label.startsWith('scout:')).every(c => /login wall/.test(c.prompt)), 'learning: every scout is told not to get around a login wall')
+  t(calls.filter(c => c.opts.label.startsWith('scout:')).every(c => c.opts.schema.properties.findings.items.required.includes('anchor') &&
+    /Copy the anchor of each finding exactly/.test(c.prompt)), 'learning: every scout must return an anchor copied exactly from the source')
 
   const dupScout = { reachable: true, findings: [f('u/new')] }
   const dup = await run('learning-loop.js', { seen: [] }, (label, prompt) => label.startsWith('scout:')
@@ -228,14 +230,15 @@ for (const f of files) {
     if (label.startsWith('scout:')) return { reachable: true, findings: [] }
     if (label.startsWith('skeptic:')) {
       const items = JSON.parse(prompt.slice(prompt.indexOf('[')))
-      return { verdicts: items.map(i => ({ key: i.key, url: i.url, keep: i.date !== '2026-12-01', reason: 'r', novelty: 'new', impact: 'high' })) }
+      return { verdicts: items.map(i => ({ key: i.key, title: i.title, url: i.url, keep: i.date !== '2026-12-01', reason: 'r', novelty: 'new', impact: 'high' })) }
     }
     return stub(label, prompt)
   }
   const m1 = await run('learning-loop.js', { seen: [cl + '@2026-11-25', cl + '#old'] }, clStub)
   t(m1.out.findings.length === 1 && m1.out.findings[0].date === '2026-12-02',
     'learning: at a changelog URL only the new dated entry is reported; the seen entry and a legacy plain URL stay seen')
-  t(JSON.stringify(m1.out.seen_keys) === JSON.stringify([cl + '@2026-12-02']), 'learning: the graph returns url@date keys to record')
+  t(m1.out.seen_keys.length === 1 && /^https:\/\/example\.com\/CHANGELOG\.md@2026-12-02#https-example-com-changelog-md-[0-9a-z]{8}$/.test(m1.out.seen_keys[0]),
+    'learning: the graph returns url@date#entry keys to record', JSON.stringify(m1.out.seen_keys))
   const m2 = await run('learning-loop.js', { seen: [cl + '@2026-12-02', cl + '@2026-11-25', cl + '#old'] }, clStub)
   t(m2.out.findings.length === 0, 'learning: the same dated entry is not reported twice')
   // Review round 6: verdicts are matched by key, so a rejected entry at a confirmed URL stays rejected.
@@ -244,6 +247,186 @@ for (const f of files) {
   const m3dates = m3.out.findings.filter(x => x.url === cl).map(x => x.date).sort()
   t(!m3dates.includes('2026-12-01') && m3dates.includes('2026-12-02'), 'learning: a rejected entry at a confirmed URL is not reported', JSON.stringify(m3dates))
   clScout.findings.pop()
+
+  // 2026-12-13 (#29): url@date folded a whole release into one finding and pinned one entry's verdict on another.
+  const rel = (entry, extra = {}) => f(cl, { date: '2026-12-11', entry: `2.1.346 ${entry}`, title: `2.1.346: ${entry}`, ...extra })
+  let relFindings = [rel('shallow clone review'), rel('worktree delete'), rel('monitor result'), rel('forked skill maxTurns')]
+  let relVerdicts = items => items.map(i => ({ key: i.key, title: i.title, url: i.url, keep: !/monitor/.test(i.title), reason: 'r', novelty: 'new', impact: 'high' }))
+  const relStub = (label, prompt) => {
+    if (label === 'scout:claude-code-releases') return { reachable: true, findings: relFindings }
+    if (label.startsWith('scout:')) return { reachable: true, findings: [] }
+    if (label.startsWith('skeptic:')) return { verdicts: relVerdicts(JSON.parse(prompt.slice(prompt.indexOf('[')))) }
+    return stub(label, prompt)
+  }
+  const fold = await run('learning-loop.js', { seen: [] }, relStub)
+  const foldTitles = fold.out.findings.map(x => x.title).sort()
+  t(foldTitles.length === 3 && !foldTitles.some(x => /monitor/.test(x)),
+    'learning: four entries of one release on one page and day stay four findings; the rejected one stays rejected', JSON.stringify(foldTitles))
+  t(new Set(fold.out.seen_keys).size === 3 && fold.out.seen_keys.every(k => k.startsWith(cl + '@2026-12-11#2-1-346-')),
+    'learning: each entry gets its own url@date#entry key', JSON.stringify(fold.out.seen_keys))
+  t(fold.out.key_collisions.length === 0 && fold.out.verdict_mismatches.length === 0, 'learning: a clean run reports no collisions or dropped verdicts')
+  const again = await run('learning-loop.js', { seen: fold.out.seen_keys }, relStub)
+  t(again.out.findings.length === 0 || again.out.findings.every(x => /monitor/.test(x.title)),
+    'learning: recorded per-entry keys are not reported again')
+  const legacy = await run('learning-loop.js', { seen: [cl + '@2026-12-11'] }, relStub)
+  t(legacy.out.findings.length === 0, 'learning: a url@date key written before per-entry keys still counts as seen')
+
+  // A verdict that restates another finding's title is dropped, not applied to the key it names.
+  relVerdicts = items => items.map((i, n) => ({ key: i.key, title: items[(n + 1) % items.length].title, url: i.url, keep: true, reason: 'r', novelty: 'new', impact: 'high' }))
+  const swap = await run('learning-loop.js', { seen: [] }, relStub)
+  t(swap.out.findings.length === 0 && swap.out.verdict_mismatches.length === 4,
+    'learning: a verdict whose title belongs to another finding is dropped and reported', JSON.stringify(swap.out.verdict_mismatches))
+  t(swap.logs.some(l => /WARNING dropped verdicts/.test(l)), 'learning: dropped verdicts are logged as a warning')
+
+  // Two verdicts that disagree on one key are both dropped.
+  relVerdicts = items => items.flatMap(i => [true, false].map(keep => ({ key: i.key, title: i.title, url: i.url, keep, reason: 'r', novelty: 'new', impact: 'high' })))
+  const contra = await run('learning-loop.js', { seen: [] }, relStub)
+  t(contra.out.findings.length === 0 && contra.out.verdict_mismatches.filter(m => /contradictory/.test(m)).length === 4,
+    'learning: contradictory verdicts on one key are dropped, never applied', JSON.stringify(contra.out.verdict_mismatches))
+
+  // Two findings a scout gave the same key are kept apart and reported as a collision.
+  relVerdicts = items => items.map(i => ({ key: i.key, title: i.title, url: i.url, keep: true, reason: 'r', novelty: 'new', impact: 'high' }))
+  relFindings = [rel('same', { mechanism: 'a' }), rel('same', { mechanism: 'b' })]
+  const coll = await run('learning-loop.js', { seen: [] }, relStub)
+  t(coll.out.findings.length === 2 && coll.out.key_collisions.length === 1 && new Set(coll.out.seen_keys).size === 2,
+    'learning: two findings with one key are both kept and the collision is reported', JSON.stringify(coll.out))
+  t(coll.logs.some(l => /WARNING key collisions/.test(l)), 'learning: a key collision is logged as a warning')
+  // Review of #48: the seen check uses the key with its collision suffix.
+  const [k1, k2] = coll.out.seen_keys
+  const coll2 = await run('learning-loop.js', { seen: [k2] }, relStub)
+  t(coll2.out.findings.length === 1 && coll2.out.findings[0].mechanism === 'a' && coll2.out.seen_keys[0] === k1,
+    'learning: a recorded suffixed key keeps the second colliding finding seen; the first is still new', JSON.stringify(coll2.out.findings))
+  const coll1 = await run('learning-loop.js', { seen: [k1] }, relStub)
+  t(coll1.out.findings.length === 1 && coll1.out.findings[0].mechanism === 'b' && coll1.out.seen_keys[0] === k2,
+    'learning: a recorded first key does not hide the second colliding finding', JSON.stringify(coll1.out.findings))
+  const coll3 = await run('learning-loop.js', { seen: [k1, k2] }, relStub)
+  t(coll3.out.findings.length === 0, 'learning: both colliding findings recorded means neither comes back')
+
+  // Review of #48: verdict titles are compared whole, so two long titles that differ only after 80 characters stay apart.
+  const long = 'Background agents now keep their worktree when the parent session exits and the review finds a stale lock on'
+  relFindings = [rel('long a', { title: long + ' the index' }), rel('long b', { title: long + ' the config' })]
+  relVerdicts = items => items.map((i, n) => ({ key: i.key, title: items[(n + 1) % items.length].title, url: i.url, keep: true, reason: 'r', novelty: 'new', impact: 'high' }))
+  const longSwap = await run('learning-loop.js', { seen: [] }, relStub)
+  t(longSwap.out.findings.length === 0 && longSwap.out.verdict_mismatches.length === 2,
+    'learning: a verdict restating another long title that differs only after 80 characters is dropped', JSON.stringify(longSwap.out.verdict_mismatches))
+  relVerdicts = items => items.map(i => ({ key: i.key, title: `  ${i.title.toUpperCase()} `, url: i.url, keep: true, reason: 'r', novelty: 'new', impact: 'high' }))
+  const caseOk = await run('learning-loop.js', { seen: [] }, relStub)
+  t(caseOk.out.findings.length === 2 && caseOk.out.verdict_mismatches.length === 0,
+    'learning: a restated title that differs only in case or outer spaces still binds', JSON.stringify(caseOk.out.verdict_mismatches))
+  relVerdicts = items => items.map(i => ({ key: i.key, title: i.title, url: i.url, keep: true, reason: 'r', novelty: 'new', impact: 'high' }))
+
+  // An undated page keeps one key across runs, so it does not come back as new (2026-12-06 report).
+  const pj = 'https://example.com/projects'
+  relFindings = [f(pj, { date: 'unknown', title: 'Projects threads skip hooks' })]
+  const und3 = await run('learning-loop.js', { seen: [] }, relStub)
+  t(und3.out.seen_keys.length === 1 && /^https:\/\/example\.com\/projects@undated#projects-threads-skip-hooks-[0-9a-z]{8}$/.test(und3.out.seen_keys[0]),
+    'learning: an undated entry is keyed url@undated#entry', JSON.stringify(und3.out.seen_keys))
+  const und1 = await run('learning-loop.js', { seen: [und3.out.seen_keys[0].replace('@undated#', '@2026-11-29#')] }, relStub)
+  t(und1.out.findings.length === 0, 'learning: an undated entry seen under an earlier dated key stays seen')
+  const und2 = await run('learning-loop.js', { seen: [pj + '@unknown'] }, relStub)
+  t(und2.out.findings.length === 0, 'learning: an undated entry under a legacy url@unknown key stays seen')
+
+  // Review 2 of #48, finding 5: the cross-date check works both ways, so an item seen undated stays seen once it has a date.
+  relFindings = [f(pj, { date: '2026-12-03', title: 'Projects threads skip hooks' })]
+  const und4 = await run('learning-loop.js', { seen: und3.out.seen_keys }, relStub)
+  t(und4.out.findings.length === 0, 'learning: an entry seen undated stays seen when a later run gives it a date', JSON.stringify(und4.out.seen_keys))
+  // Finding 4: a tilde inside the URL is not a collision suffix.
+  const tu = 'https://example.com/~jane/notes'
+  relFindings = [f(tu, { date: '2026-11-29', title: 'Projects threads skip hooks' })]
+  const tl1 = await run('learning-loop.js', { seen: [] }, relStub)
+  relFindings = [f(tu, { date: 'unknown', title: 'Projects threads skip hooks' })]
+  const tl2 = await run('learning-loop.js', { seen: tl1.out.seen_keys }, relStub)
+  t(tl1.out.findings.length === 1 && tl2.out.findings.length === 0,
+    'learning: a tilde in the URL is not read as a collision suffix; the undated entry stays seen', JSON.stringify(tl2.out.seen_keys))
+
+  // Finding 1: the entry id comes from the anchor the scout copies from the source, so rewording does not make it new.
+  relFindings = [rel('shallow clone review', { anchor: '- Fixed `/review` to use a shallow clone of the PR branch.' })]
+  const rw1 = await run('learning-loop.js', { seen: [] }, relStub)
+  relFindings = [rel('x', { entry: '2.1.346: Shallow clone for /review', title: '2.1.346: Shallow clone for /review', anchor: 'Fixed /review to use a shallow clone of the PR branch' })]
+  const rw2 = await run('learning-loop.js', { seen: rw1.out.seen_keys }, relStub)
+  t(rw1.out.findings.length === 1 && rw2.out.findings.length === 0,
+    'learning: the same anchored entry worded differently on a later run is not reported again', JSON.stringify(rw2.out.seen_keys))
+  const twoScouts = await run('learning-loop.js', { seen: [] }, (label, prompt) => label === 'scout:claude-code-releases'
+    ? { reachable: true, findings: rw1.out.findings.map(({ key, verdict, ...x }) => x) }
+    : label === 'scout:community' ? { reachable: true, findings: relFindings } : relStub(label, prompt))
+  t(twoScouts.out.findings.length === 1, 'learning: two scouts that word one anchored entry differently report it once', JSON.stringify(twoScouts.out.seen_keys))
+  relFindings = [rel('shallow clone review', { anchor: '' }), rel('worktree delete', { anchor: '' })]
+  const noAnchor = await run('learning-loop.js', { seen: [] }, relStub)
+  t(noAnchor.out.findings.length === 2 && noAnchor.out.seen_keys.every(k => /#2-1-346-/.test(k)),
+    'learning: with no anchor the id falls back to the entry', JSON.stringify(noAnchor.out.seen_keys))
+
+  // Finding 2: ids keep Unicode letters and hash the whole text, so distinct entries never share an id.
+  relFindings = [rel('x', { entry: '変更A', title: '日本語の変更 A' })]
+  const cjk1 = await run('learning-loop.js', { seen: [] }, relStub)
+  relFindings = [rel('x', { entry: '変更B', title: '別の変更 B' })]
+  const cjk2 = await run('learning-loop.js', { seen: cjk1.out.seen_keys }, relStub)
+  t(cjk2.out.findings.length === 1 && /#変更b-/.test(cjk2.out.seen_keys[0]),
+    'learning: a second non-ASCII entry on one page and day is reported, not hidden as the same id', JSON.stringify([cjk1.out.seen_keys, cjk2.out.seen_keys]))
+  const late = '2.1.346 background agents now keep their worktree when the parent session exits and the review finds lock on'
+  relFindings = [rel('x', { entry: late + ' index', title: 'late a' })]
+  const late1 = await run('learning-loop.js', { seen: [] }, relStub)
+  relFindings = [rel('x', { entry: late + ' config', title: 'late b' })]
+  const late2 = await run('learning-loop.js', { seen: late1.out.seen_keys }, relStub)
+  t(late2.out.findings.length === 1, 'learning: entries that differ only after 80 characters get different ids', JSON.stringify([late1.out.seen_keys, late2.out.seen_keys]))
+  relFindings = [rel('x', { entry: 'a'.repeat(79) + ' tail', title: 'dash' }), rel('y', { entry: 'b'.repeat(39) + ' tail', title: 'dash 40' })]
+  const dash = await run('learning-loop.js', { seen: [] }, relStub)
+  t(dash.out.seen_keys.length === 2 && dash.out.seen_keys.every(k => !/-$/.test(k) && !/--/.test(k.split('#').pop())),
+    'learning: an entry id never ends in a dash or doubles one where it is cut', JSON.stringify(dash.out.seen_keys))
+
+  // Finding 3: collision suffixes come from content, not position, so a new colliding item is not hidden by an old suffix.
+  relFindings = [rel('same', { title: 'A' }), rel('same', { title: 'B' })]
+  const sfx1 = await run('learning-loop.js', { seen: [] }, relStub)
+  relFindings = [rel('same', { title: 'B' }), rel('same', { title: 'C' })]
+  const sfx2 = await run('learning-loop.js', { seen: sfx1.out.seen_keys }, relStub)
+  t(sfx1.out.findings.length === 2 && JSON.stringify(sfx2.out.findings.map(x => x.title)) === JSON.stringify(['C']),
+    'learning: after the scout reorders colliding items, the recorded one stays seen and the new one is reported', JSON.stringify(sfx2.out.findings.map(x => x.title)))
+  relFindings = [rel('same', { title: 'A' }), rel('same', { title: 'A' })]
+  const exact = await run('learning-loop.js', { seen: [] }, relStub)
+  t(exact.out.findings.length === 1 && exact.out.key_collisions.length === 1,
+    'learning: an exact repeat within one source is one finding, and the collision is still reported', JSON.stringify(exact.out.seen_keys))
+  relFindings = [f(pj, { date: '2026-11-30', entry: 'same', title: 'A' }), f(pj, { date: '2026-11-30', entry: 'same', title: 'B' })]
+  const sfxDated = await run('learning-loop.js', { seen: [] }, relStub)
+  relFindings = relFindings.map(x => ({ ...x, date: 'unknown' }))
+  const sfxUndated = await run('learning-loop.js', { seen: sfxDated.out.seen_keys }, relStub)
+  t(sfxDated.out.findings.length === 2 && sfxUndated.out.findings.length === 0,
+    'learning: suffixed keys of a colliding group are parsed, so the same items undated stay seen', JSON.stringify(sfxUndated.out.seen_keys))
+  // Codex on #48: a finding recorded inside a colliding group stays seen when the group shrinks to it alone.
+  relFindings = [rel('same', { title: 'A' }), rel('same', { title: 'B' })]
+  const grp = await run('learning-loop.js', { seen: [] }, relStub)
+  relFindings = [rel('same', { title: 'A' })]
+  const shrunk = await run('learning-loop.js', { seen: grp.out.seen_keys }, relStub)
+  t(grp.out.findings.length === 2 && shrunk.out.findings.length === 0,
+    'learning: a finding recorded with a collision suffix stays seen when it comes back alone', JSON.stringify(shrunk.out.seen_keys))
+  relFindings = [rel('same', { title: 'A', mechanism: 'm1' }), rel('same', { title: 'A', mechanism: 'm2' })]
+  const rep = await run('learning-loop.js', { seen: [] }, relStub)
+  relFindings = [rel('same', { title: 'A', mechanism: 'm1' })]
+  const repAlone = await run('learning-loop.js', { seen: rep.out.seen_keys }, relStub)
+  t(rep.out.findings.length === 2 && repAlone.out.findings.length === 0,
+    'learning: an exact-title repeat recorded with its mechanism suffix stays seen when it comes back alone', JSON.stringify(repAlone.out.seen_keys))
+  relFindings = [f(pj, { date: '2026-11-30', entry: 'same', title: 'A' }), f(pj, { date: '2026-11-30', entry: 'same', title: 'B' })]
+  const grpDated = await run('learning-loop.js', { seen: [] }, relStub)
+  relFindings = [f(pj, { date: 'unknown', entry: 'same', title: 'A' })]
+  const shrunkUndated = await run('learning-loop.js', { seen: grpDated.out.seen_keys }, relStub)
+  t(shrunkUndated.out.findings.length === 0,
+    'learning: a suffixed dated finding stays seen when it comes back alone and undated', JSON.stringify(shrunkUndated.out.seen_keys))
+  // Codex on #48: one scout returns A and B with one key, another returns only A; A is reported once, under its suffixed key.
+  const pair = [rel('same', { title: 'A' }), rel('same', { title: 'B' })]
+  const mixed = await run('learning-loop.js', { seen: [] }, (label, prompt) => label === 'scout:claude-code-releases'
+    ? { reachable: true, findings: pair }
+    : label === 'scout:community' ? { reachable: true, findings: [pair[0]] } : relStub(label, prompt))
+  const aKeys = mixed.out.findings.filter(x => x.title === 'A').map(x => x.key)
+  t(mixed.out.findings.length === 2 && aKeys.length === 1 && /~[0-9a-z]{8}$/.test(aKeys[0]),
+    'learning: a finding one scout returns in a group and another returns alone is reported once, suffixed', JSON.stringify(mixed.out.seen_keys))
+
+  // Finding 6: two keep verdicts that disagree on novelty are contradictory, in either order.
+  relFindings = [rel('shallow clone review')]
+  for (const order of [['new', 'already-in-skill'], ['already-in-skill', 'new']]) {
+    relVerdicts = items => items.flatMap(i => order.map(novelty => ({ key: i.key, title: i.title, url: i.url, keep: true, reason: 'r', novelty, impact: 'high' })))
+    const nov = await run('learning-loop.js', { seen: [] }, relStub)
+    t(nov.out.findings.length === 0 && nov.out.verdict_mismatches.some(m => /contradictory/.test(m)),
+      `learning: keep verdicts that disagree on novelty (${order.join(' then ')}) are dropped and reported`, JSON.stringify(nov.out.verdict_mismatches))
+  }
+  relVerdicts = items => items.map(i => ({ key: i.key, title: i.title, url: i.url, keep: true, reason: 'r', novelty: 'new', impact: 'high' }))
 
   const empty = await run('learning-loop.js', { seen: [] }, label => (label.startsWith('scout:') ? { reachable: true, findings: [] } : stub(label, '')))
   t(empty.out.report === null && !empty.calls.some(c => ['proposer', 'critic'].includes(c.opts.label)), 'learning: no findings = no proposer, no critic')
