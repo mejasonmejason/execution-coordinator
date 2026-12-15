@@ -96,6 +96,8 @@ Treat an AI or bot finding as false unless a `file:line` proves a defect. Reject
 - a change the PR states is intentional;
 - a duplicate that is already answered.
 
+A rejection that says the check happens elsewhere (a sanitizer, validator, authorization check or null guard) cites the `file:line` of that check. A code comment saying the check exists is not evidence. A finding is never rejected for where its file sits (`scripts/`, `tools/`, `examples/`); only test data that no shipped code loads is out of scope (learning/2026-12-15.md).
+
 A "pre-existing" or "unchanged lines" rejection counts only when whoever made it read the whole `base..head` diff, or every file that finding cites in full at head. That second route is for rejecting one finding only: a verdict that the whole PR has no defect needs the whole diff, every changed file. A diff that tool output cut is marked `[... diff truncated ...]` and makes the rejection UNCERTAIN, which blocks until the missing part is read (#21).
 
 Fix verified defects and explicit requirements. Never dismiss human comments this way, because a human reviewer's concern needs a human answer.
