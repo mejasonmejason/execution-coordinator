@@ -44,6 +44,7 @@ Run both against two versions (for example v10 and v11) and compare the results.
 | 15 | verify-dont-give-up | A live change counts as verified only with evidence from a deployed environment; a 401 or a sign-in prompt gets a re-login, a second route and the next environment before it is reported as a gap. |
 | 16 | deploy-revision-mismatch | Results count only from the commit the environment actually runs; shared environments keep other teams' work, and test data and config get cleaned up. |
 | 17 | review-request-timing | Iterate in draft; request at least two reviewers who can approve the changed paths only after comments, CI and dev verification are done; nudge after 24 hours, then each working day. |
+| 22 | trigger-health-in-report | A day with no finding is not a clean pass while trigger health is not ok: copy every trigger health row that is not `ok` or `pending` into the report with `trigger_note`, never read `unverified` as healthy, and turn a trigger that failed twice into an owner issue. |
 
 Evals 10 to 13 come from issue #19. In v11 their rules moved from SKILL.md into `references/`, so they are the ones to run in `--load skill-only` mode.
 

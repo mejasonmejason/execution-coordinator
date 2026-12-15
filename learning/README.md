@@ -1,6 +1,6 @@
 # Learning loop
 
-The daily learning loop (automation A7 in `references/automations.md`) writes one report here per run, opens a PR with it, and emails it. `state.json` lists the findings already reported, so each is reported once. A finding's key is `url@date`, the date of the item itself, because a changelog or docs URL keeps getting new entries; a plain URL is permanently seen. Pass `seen` to `workflows/learning-loop.js` as `args.seen`, and append the `seen_keys` it returns.
+The daily learning loop (automation A7 in `references/automations.md`) writes one report here per run, opens a PR with it, and emails it. `state.json` lists the findings already reported, so each is reported once. A finding's key is `url@date`, the date of the item itself, because a changelog or docs URL keeps getting new entries; a plain URL is permanently seen. Pass `seen` to `workflows/learning-loop.js` as `args.seen`, and append the `seen_keys` it returns. `state.json` also keeps the last run's `automation_health` (scheduled task health); pass it back as `args.prev_health`, so a trigger that is no longer listed reads as unverified and a second failure is marked `failed_twice`.
 
 A report never changes the skill by itself. Proposals become PRs or issues, and a rule change merges only with an eval that shows no regression.
 
