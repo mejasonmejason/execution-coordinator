@@ -12,8 +12,10 @@
 # only blocks that session.
 # A new dispatch records base_sha (HEAD of its worktree) and branch. The move into `--state accepted` is refused
 # (exit 4) unless `ready.sh --key <key>` recorded a clean READY verdict for this key: ok, no blockers, not
-# --allow-pending, on the dispatch's current pr, paths and run_id, and on the PR's current head. status.sh reads
-# that head with one REST call (`gh api repos/O/R/pulls/N`) and also refuses a PR closed without merging.
+# --allow-pending, on the dispatch's current pr, paths and run_id, and on the PR's current head and base. The
+# dispatch needs a --paths scope. status.sh reads the PR with REST (`gh api repos/O/R/pulls/N`), refuses a PR closed
+# without merging, and reads the reviews, review dismissals, check runs and statuses of that head (four more REST
+# reads, paginated): one that can turn a pass and is at or after the verdict time refuses (see below).
 # A pr, paths or run_id change clears the verdict. PR forms (URL, owner/repo#N) and path order are normalized
 # first. --branch, --worktree, --base-sha and --note never clear it. On an accepted dispatch the gate does not
 # run again, and pr, paths and run_id changes are refused unless --state moves it out of accepted.
@@ -162,18 +164,59 @@ case "${1:-}" in
           elif $v.blockers != [] then "has a READY verdict with blockers"
           elif $v.key != $k then "has a READY verdict recorded for another dispatch"
           elif (.pr | prkey) == null then "has no PR"
+          elif ((.paths // []) | length) == 0 then "has no --paths scope, so READY checked no scope; set --paths"
+          elif ($v.at | type) != "string" or ($v.at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$") | not)
+            then "has a READY verdict with no check time"
+          elif ($v.base | type) != "string" or $v.base == "" then "has a READY verdict that does not record the PR base"
           elif bind != [($v.pr | prkey), (($v.paths // []) | unique), ($v.run // null)]
             then "has a READY verdict for another PR, --paths scope or run"
           else "" end' <<<"$rec")
       [ -z "$why" ] || refuse "$why$rerun"
       read -r h o r n <<<"$(jq -r --arg gh "${GH_HOST:-github.com}" "$lib"' .pr | prkey' <<<"$rec")"
-      # One REST read. A merged PR keeps its last head in head.sha, so a verdict taken before the merge still binds.
-      cur=$(gh api --hostname "$h" "repos/$o/$r/pulls/$n" --jq '"\(.head.sha) \(.state) \(.merged)"' 2>/dev/null) || cur=""
-      read -r csha cstate cmerged <<<"$cur"
+      # The PR read. A merged PR keeps its last head in head.sha, so a verdict taken before the merge still binds.
+      cur=$(gh api --hostname "$h" "repos/$o/$r/pulls/$n" --jq '"\(.head.sha) \(.state) \(.merged) \(.base.ref)"' 2>/dev/null) || cur=""
+      read -r csha cstate cmerged cbase <<<"$cur"
       [[ "${csha:-}" =~ ^[0-9a-f]{40}$ ]] \
         || refuse "cannot confirm the PR head: gh could not read $h/$o/$r#$n; fix gh access (auth, host or network) and retry"
       [ "$cstate" != "closed" ] || [ "$cmerged" = "true" ] || refuse "PR is closed without merging"
       [ "$csha" = "$(jq -r '.ready.head' <<<"$rec")" ] || refuse "PR head moved to ${csha:0:9} after READY$rerun"
+      vbase=$(jq -r '.ready.base' <<<"$rec")
+      [ "${cbase:-}" = "$vbase" ] || refuse "PR base changed from $vbase to ${cbase:-unknown} after READY$rerun"
+      # A verdict has no age limit on its own (#1): a review, check or status that lands on the same head after READY
+      # can turn it. Refuse when one that can turn a pass is at or after the verdict time (ready.sh takes that time
+      # before its first read, so the same second counts against the verdict): a review that requests changes, a
+      # review dismissal (timed by its dismissed event, since a dismissed review keeps its first submitted_at), a
+      # required check run that did not end in success, neutral or skipped, a required commit status that is not
+      # success. Required means what READY judged required, the set the verdict records; a verdict with none recorded
+      # (null: the list was unreadable, or an older verdict) counts every check, as ready.sh does. An optional check
+      # never refuses, as it only warns in READY. A required check run that has not finished refuses outright: a
+      # queued run has no time at all. An approval or a green re-run after READY does not block. Every read fails
+      # closed, and an event with no usable time counts against the verdict.
+      vat=$(jq -r '.ready.at' <<<"$rec")
+      req=$(jq -c '.ready.required | if type == "array" then map(select(type == "string")) else null end' <<<"$rec")
+      isreq="($req) as \$req | select(\$req == null or (.n | IN(\$req[])))"
+      ev=$( { gh api --hostname "$h" --paginate "repos/$o/$r/pulls/$n/reviews?per_page=100" \
+                --jq '.[] | select(.state == "CHANGES_REQUESTED") | "review changes_requested by \(.user.login // "unknown") \(.submitted_at // "none")"' \
+              || echo "FAIL reviews"
+            gh api --hostname "$h" --paginate "repos/$o/$r/issues/$n/events?per_page=100" \
+                --jq '.[] | select(.event == "review_dismissed") | "review dismissed by \(.actor.login // "unknown") \(.created_at // "none")"' \
+              || echo "FAIL review dismissals"
+            gh api --hostname "$h" --paginate "repos/$o/$r/commits/$csha/check-runs?per_page=100" \
+                --jq '.check_runs[] | {n: .name, c: .} | '"$isreq"' | .c | select(.status != "completed" or ((.conclusion // "") | IN("success", "neutral", "skipped") | not)) | "check \(.name) \(.status) \([.completed_at, .started_at] | map(select(. != null)) | max // "none")"' \
+              || echo "FAIL check runs"
+            gh api --hostname "$h" --paginate "repos/$o/$r/commits/$csha/status?per_page=100" \
+                --jq '.statuses[] | {n: .context, c: .} | '"$isreq"' | .c | select(.state != "success") | "status \(.context) \(.state) \(.updated_at // "none")"' \
+              || echo "FAIL statuses"; } 2>/dev/null)
+      fails=$(awk '$1 == "FAIL" { sub(/^FAIL /, ""); printf "%s%s", (n++ ? ", " : ""), $0 }' <<<"$ev")
+      [ -z "$fails" ] || refuse "cannot confirm nothing changed after READY: gh could not read the $fails of $h/$o/$r#$n; fix gh access and retry"
+      running=$(awk '$1 == "check" && $(NF-1) != "completed" { NF--; sub(/^check /, ""); print; exit }' <<<"$ev")
+      [ -z "$running" ] || refuse "has the required check $running on the PR head after READY; wait for it to finish$rerun"
+      ts='length($NF) == 20 && $NF ~ /^[0-9]+-[0-9]+-[0-9]+T[0-9]+:[0-9]+:[0-9]+Z$/'
+      untimed=$(awk "NF > 1 && \$1 != \"FAIL\" && !($ts) { NF--; print; exit }" <<<"$ev")
+      [ -z "$untimed" ] || refuse "has a $untimed with no time to compare with READY$rerun"
+      newer=$(awk -v at="$vat" "\$1 != \"FAIL\" && $ts && \$NF >= at" <<<"$ev" \
+        | awk '{ print $NF "\t" $0 }' | sort | tail -n 1 | cut -f2-)
+      [ -z "$newer" ] || refuse "has a READY verdict from $vat, not newer than the ${newer% *} at ${newer##* }$rerun"
     fi
     # Compare-and-swap: write only if the record is still the one read above.
     write --arg k "$key" --argjson prev "${prev:-null}" --argjson rec "$rec" '
