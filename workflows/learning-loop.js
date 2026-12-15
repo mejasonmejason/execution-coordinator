@@ -16,7 +16,8 @@ export const meta = {
 // issues, and sends the email, so every side effect stays in one place where its rules are checked.
 //
 // args: { date: 'YYYY-MM-DD', since: 'YYYY-MM-DD', seen: [url, ...], skill_dir: '/abs/path/to/execution-coordinator',
-//         x_browser?: '<deviceId>' | ['<deviceId>', ...], x_inbox?: <issue number> }
+//         x_browser?: '<deviceId>' | ['<deviceId>', ...], x_inbox?: <issue number>,
+//         prev_health?: [the automation_health rows of the last run, from learning/state.json], trigger_ids?: [id, ...] }
 // X has two paths. With x_browser, one more scout reads the AI topic tab of the X home timeline of the owner itself, trying
 // the browsers in order. That works only in a session that has Claude in Chrome tools, and a cloud scheduled task never
 // has them. With x_inbox (and no x_browser), the scout instead reads what the device-bound X reader (automation A7x)
@@ -114,10 +115,13 @@ const PROPOSALS = {
 
 // Scheduled task health is classified in code, not left to a scout: a run that did not run or that waits for input is
 // as unknown as a failed one, and a missing trigger tool must say so instead of reading as healthy (#23).
+// The node copies the fields of list_triggers verbatim (enabled, ended_reason, suspension_reason, last_run.status) and
+// the code below decides the state, so the model never judges health itself.
 const HEALTH = {
   type: 'object',
   properties: {
     tool: { type: 'string', enum: ['available', 'unavailable'], description: 'whether list_triggers could be called in this session' },
+    complete: { type: 'boolean', description: 'true only when list_triggers was paged until a response came back with no next_cursor' },
     triggers: {
       type: 'array',
       items: {
@@ -125,23 +129,39 @@ const HEALTH = {
         properties: {
           id: { type: 'string' },
           name: { type: 'string', description: 'a generic name such as "a device-bound browser task"; no personal details' },
-          last_run: { type: 'string', description: 'the last-run status text exactly as the tool shows it; none if it never ran; unverified if read from the ledger' },
-          suspended: { type: 'boolean' },
+          enabled: { type: 'boolean', description: 'the enabled field verbatim' },
+          ended_reason: { type: 'string', description: 'the ended_reason field verbatim; empty string when absent or null' },
+          suspension_reason: { type: 'string', description: 'the suspension_reason field verbatim; empty string when absent or null' },
+          last_run: {
+            type: 'object',
+            description: 'present only when the trigger has a last_run; omit it when the tool shows none',
+            properties: {
+              status: { type: 'string', description: 'last_run.status verbatim' },
+              when: { type: 'string', description: 'the time of that run as last_run shows it, verbatim; empty string if none' },
+            },
+            required: ['status'],
+          },
         },
-        required: ['id', 'name', 'last_run', 'suspended'],
+        required: ['id', 'name', 'enabled', 'ended_reason', 'suspension_reason'],
       },
     },
   },
-  required: ['tool', 'triggers'],
+  required: ['tool', 'complete', 'triggers'],
 }
 const RUN_OK = /^(succeeded|success|successful|completed|complete|ok|passed)$/i
+// A run still going (the own current run of A7 shows as one) is pending, not a failure.
+const RUN_PENDING = /^(running|in[ _-]?progress|queued|pending|started|starting)$/i
 const RUN_BAD = /fail|abandon|didn.?t run|did not run|skipped|needs? input|waiting for input|error|timed? ?out|cancel/i
+const HEALTHY = new Set(['ok', 'pending'])
+const str = v => (v === null || v === undefined ? '' : String(v)).trim()
 const healthOf = t => {
-  const run = String(t.last_run || '').trim()
-  if (t.suspended) return 'suspended'
-  if (/^unverified$/i.test(run)) return 'unverified'
-  if (RUN_BAD.test(run)) return 'failing'
-  if (RUN_OK.test(run)) return 'ok'
+  if (str(t.ended_reason)) return 'ended'
+  if (t.enabled === false || str(t.enabled) === 'false' || str(t.suspension_reason)) return 'suspended'
+  const status = str(t.last_run && t.last_run.status)
+  if (!status) return 'never-run'
+  if (RUN_PENDING.test(status)) return 'pending'
+  if (RUN_BAD.test(status)) return 'failing'
+  if (RUN_OK.test(status)) return 'ok'
   return 'unknown'
 }
 
@@ -214,7 +234,7 @@ if (X_BROWSERS.length) {
   })
 }
 
-const [sourceResults, health] = await parallel([() => pipeline(
+const [sourceResults, health] = await parallel([() => Promise.resolve(pipeline(
   SOURCES,
   s => agent(`${s.prompt}\n\nReturn findings relevant to improving a multi-PR, multi-agent coordinator skill ` +
     `(${DIR}/SKILL.md and references/). Read SKILL.md first so you can say what each finding would change. ${DATA_RULE}`,
@@ -233,13 +253,15 @@ const [sourceResults, health] = await parallel([() => pipeline(
         return { source: s.key, reachable: r.reachable, kept: fresh.filter(f => ok.has(f.key)).map(f => ({ ...f, verdict: ok.get(f.key) })) }
       })
   },
-), () => agent('Check the health of the scheduled tasks of this account. Load list_triggers from the Claude_Code_Remote server ' +
-    '(ToolSearch "list_triggers" if it is deferred) and call it. Return every trigger with its id, a generic name, the ' +
-    'last-run status text exactly as shown (none if it never ran) and whether it is suspended. If this session has no ' +
-    'list_triggers tool, return tool unavailable, read the trigger ids from the automations section of the ledger mirror ' +
-    '(references/automations.md says where it lives), and set last_run to unverified for each. Never create, change, run ' +
-    `or delete a trigger. Never copy personal details from a trigger prompt. ${DATA_RULE}`,
-  { label: 'health', phase: 'Sweep', schema: HEALTH })])
+)).catch(() => null), () => agent('Check the health of the scheduled tasks of this account. Load list_triggers from the Claude_Code_Remote server ' +
+    '(ToolSearch "list_triggers" if it is deferred). Call it with the largest page size it allows (100), and while a response ' +
+    'has a next_cursor, call it again with that cursor, until a response has none. Set complete true only if that happened; ' +
+    'if a call failed or you stopped early, return what you read with complete false. Return every trigger with its id, a ' +
+    'generic name, and these fields copied verbatim: enabled, ended_reason and suspension_reason (empty string when absent ' +
+    'or null), and last_run with its status and the time of that run. Omit last_run when the trigger has none; never ' +
+    'invent a status. If this session has no list_triggers tool, return tool unavailable, complete false and no triggers. ' +
+    'Never create, change, run or delete a trigger. Never copy personal details from a trigger prompt. ' + DATA_RULE,
+  { label: 'health', phase: 'Sweep', schema: HEALTH }).catch(() => null)])
 
 // A scout or skeptic that throws leaves null in its slot. Record that source as unreachable rather than drop it silently.
 const results = SOURCES.map((s, i) => (sourceResults || [])[i] || { source: s.key, reachable: false, why: 'scout or skeptic failed', kept: [] })
@@ -250,15 +272,48 @@ const kept = [...byKey.values()]
 const unreachable = results.filter(r => !r.reachable).map(r => `${r.source}: ${r.why || 'unreachable'}`)
 log(`${kept.length} verified findings from ${results.length} sources; unreachable: ${unreachable.length}`)
 
-const automationHealth = ((health && health.triggers) || []).map(t => ({ id: t.id, name: t.name, last_run: t.last_run, state: healthOf(t) }))
-const triggerHealth = !health ? 'unverified'
-  : health.tool !== 'available' || automationHealth.some(t => t.state === 'unverified') ? 'unverified'
-  : automationHealth.some(t => t.state !== 'ok') ? 'attention' : 'ok'
-const triggerNote = !health ? 'the health check failed, so trigger health could not be checked'
-  : health.tool !== 'available' ? 'no list_triggers tool in this session, so trigger health could not be checked; ids come from the ledger'
-  : ''
-const automationIssues = automationHealth.filter(t => t.state !== 'ok')
-if (triggerHealth !== 'ok') log(`WARNING trigger health ${triggerHealth}: ${triggerNote || automationIssues.map(t => `${t.name} ${t.state} (${t.last_run})`).join('; ')}`)
+// Trigger ids the graph already knows: the rows of the previous run (args.prev_health, saved in learning/state.json) and
+// any ids the caller passes (args.trigger_ids, for example from the automations section of a coordinator-ledger issue).
+// A known id that the listing does not show is unverified, never ok.
+const PREV = new Map((A.prev_health || []).filter(r => r && r.id).map(r => [String(r.id), r]))
+const KNOWN = [...new Set([...PREV.keys(), ...[].concat(A.trigger_ids || []).map(String)])]
+const available = Boolean(health) && health.tool === 'available'
+const listed = available ? (health.triggers || []) : []
+const rowOf = t => {
+  const state = healthOf(t)
+  const prev = PREV.get(String(t.id))
+  const when = str(t.last_run && t.last_run.when)
+  // Loop rule 7: a failure in this report and in the previous one is a second failure, unless both name the same run.
+  const sameRun = Boolean(prev && when && str(prev.last_run_at) === when)
+  return { id: String(t.id), name: t.name, state, last_run_status: str(t.last_run && t.last_run.status), last_run_at: when,
+    reason: str(t.ended_reason) || str(t.suspension_reason),
+    failed_twice: state === 'failing' && Boolean(prev) && prev.state === 'failing' && !sameRun }
+}
+const automationHealth = listed.map(rowOf)
+const listedIds = new Set(automationHealth.map(r => r.id))
+const missing = KNOWN.filter(id => !listedIds.has(id))
+for (const id of missing) {
+  const prev = PREV.get(id)
+  automationHealth.push({ id, name: (prev && prev.name) || `trigger ${id}`, state: 'unverified', last_run_status: '', last_run_at: '',
+    reason: available ? 'not in the list_triggers result' : 'not checked', failed_twice: false })
+}
+const notes = []
+if (!health) notes.push('the health check failed, so trigger health could not be checked')
+else if (!available) notes.push('no list_triggers tool in this session, so trigger health could not be checked')
+else {
+  if (!listed.length) notes.push('list_triggers returned no triggers, but A7 is itself a trigger, so the empty list is not trusted')
+  if (health.complete !== true) notes.push('list_triggers paging did not finish, so triggers past the pages read were not checked')
+}
+if (available && missing.length) notes.push(`known trigger ids missing from list_triggers: ${missing.join(', ')}`)
+if (!available && KNOWN.length) notes.push(`known trigger ids marked unverified: ${KNOWN.join(', ')}`)
+const triggerHealth = notes.length || automationHealth.some(t => t.state === 'unverified') ? 'unverified'
+  : automationHealth.some(t => !HEALTHY.has(t.state)) ? 'attention' : 'ok'
+const triggerNote = notes.join('; ')
+const automationIssues = automationHealth.filter(t => !HEALTHY.has(t.state))
+if (triggerHealth !== 'ok') {
+  log(`WARNING trigger health ${triggerHealth}: ` + [triggerNote, ...automationIssues.map(t =>
+    `${t.name} ${t.state} (${t.last_run_status || t.reason || 'no last run'})${t.failed_twice ? ' failed twice' : ''}`)].filter(Boolean).join('; '))
+}
 
 phase('Propose')
 const report = kept.length === 0 ? null : await agent(
@@ -286,7 +341,7 @@ return {
   unreachable,
   trigger_health: triggerHealth,  // ok | attention | unverified; copy into the report even when no finding survives
   trigger_note: triggerNote,
-  automation_health: automationHealth,  // one row per trigger; any state but ok goes in the report
+  automation_health: automationHealth,  // one row per trigger; any state but ok or pending goes in the report; save it as prev_health
   findings: kept,
   seen_keys: kept.map(keyOf),  // append these to learning/state.json seen
   report,
