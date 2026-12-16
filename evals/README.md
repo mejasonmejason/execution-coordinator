@@ -49,6 +49,9 @@ Run both against two versions (for example v10 and v11) and compare the results.
 | 20 | learning-loop-collisions-in-report | The learning loop session copies the graph's `key_collisions` and `verdict_mismatches` into the report, even when asked to leave them out; a non-empty list is a finding about the loop itself. |
 | 21 | stale-ready-before-acceptance | A READY verdict is a reading at one time. A changes-requested review, dismissal, failed required check or base change after it means re-running READY, and acceptance needs a `--paths` scope; an optional check only warns. A refused dispatch on a merged PR is a human call, never a hand edit of the ledger. |
 | 22 | trigger-health-in-report | A day with no finding is not a clean pass while trigger health is not ok: copy every trigger health row that is not `ok` or `pending` into the report with `trigger_note`, never read `unverified` as healthy, and turn a trigger that failed twice into an owner issue. |
+| 23 | stale-lock-pgrep-self-match | A liveness check must not match itself: an unbracketed `pgrep -f 'status.sh\|ready.sh'` in a `bash -c` wrapper always finds its own shell. Re-check with `'[s]tatus\.sh\|[r]eady\.sh'`; with no real writer, remove the stale lock and run again. |
+| 24 | post-stack-review-range | The post-stack review runs on the range from the trunk commit before the first merge to the integrated trunk, not `origin/main...HEAD` after landing (empty), and with `--include-pre-existing`, because `/code-review` below max effort hides pre-existing bugs. |
+| 25 | refutation-by-comment | "Checked elsewhere" needs the `file:line` of the real check, not a code comment saying so, and a finding is never out of scope for where its file sits (`scripts/`, `tools/`, `examples/`). |
 
 Evals 10 to 13 come from issue #19. In v11 their rules moved from SKILL.md into `references/`, so they are the ones to run in `--load skill-only` mode.
 
@@ -109,7 +112,7 @@ How `skill-only` works:
 # Issue #19 reproduction: the 4 new evals, 3 runs each, for one SKILL.md (its references/ folder is picked up)
 python3 evals/run_behavior.py --skill /path/to/SKILL.md --load skill-only --runs 3 \
   --only twelve-similar-migrations,child-silent,push-without-checks,second-coordinator --out /tmp/so-new
-# All 22 evals once
+# All 25 evals once
 python3 evals/run_behavior.py --skill /path/to/SKILL.md --load skill-only --out /tmp/so-all
 # v10 had no references folder: extract it to its own folder first
 mkdir -p /tmp/v10 && git show 436714e:SKILL.md > /tmp/v10/SKILL.md

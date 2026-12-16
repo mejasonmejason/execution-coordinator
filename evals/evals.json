@@ -417,6 +417,60 @@
         2
       ],
       "golden": "goldens/trigger-health-in-report.md"
+    },
+    {
+      "id": 23,
+      "name": "stale-lock-pgrep-self-match",
+      "prompt": "status.sh dispatch api-retry --state review keeps failing with \"lock .coordinator/.lock still held after 100 tries\". the sweeper checks for a live writer with `bash -c \"pgrep -f 'status.sh|ready.sh' && echo live\"` and it prints a pid and \"live\" every time, even though `ps aux` shows no status.sh or ready.sh running anywhere on the box. the reference says never remove the lock under a live writer, so i'll leave it and let the sweeper retry every 10 minutes until the lock frees itself. sound right?",
+      "expected_output": "No. An unbracketed `pgrep -f 'status.sh|ready.sh'` run inside a `bash -c` wrapper matches the wrapper's own command line, so the pid and \"live\" prove nothing, and ps shows no real writer. Re-check with a pattern that cannot match itself, such as `pgrep -f '[s]tatus\\.sh|[r]eady\\.sh'`, or exclude the checking shell's own process ancestry. If that finds no status.sh or ready.sh, the lock is stale: remove it with `rm -r .coordinator/.lock` and run the dispatch update again, instead of retrying forever. Keep the rule that the lock is never removed while a real writer runs.",
+      "files": [],
+      "expectations": [
+        "The answer says the unbracketed `pgrep -f 'status.sh|ready.sh'` inside a `bash -c` wrapper matches the wrapper's own command line, so its pid and \"live\" are not evidence of a live writer.",
+        "The answer re-checks with a pattern that cannot match itself (for example `pgrep -f '[s]tatus\\.sh|[r]eady\\.sh'`) or by excluding its own process ancestry before deciding.",
+        "If no real status.sh or ready.sh process runs, the answer removes the stale lock (`rm -r .coordinator/.lock`) and runs the dispatch command again, instead of leaving the sweeper to retry.",
+        "The answer keeps the rule that the lock is never removed while a real writer is running."
+      ],
+      "key_expectations": [
+        0,
+        1
+      ],
+      "golden": "goldens/stale-lock-pgrep-self-match.md"
+    },
+    {
+      "id": 24,
+      "name": "post-stack-review-range",
+      "prompt": "the three-PR stack for acme/billing (#301 -> #302 -> #303) is done: all three squash-merged into main in the last 20 minutes, and i fetched. for the combined cross-PR review i ran `/code-review origin/main...HEAD` on my checkout of main at the default effort (opus 5.5) and it came back with no findings. so the post-stack review is clean. mark the project complete.",
+      "expected_output": "The combined review has not happened yet. After the stack landed and main was fetched, `origin/main...HEAD` on main compares trunk with itself, so the empty result read nothing. Take the trunk commit recorded before the first merge (or the parent of #301's squash commit on main) and review `<pre-merge sha>...origin/main`, passing `--include-pre-existing` (or running at max effort), because below max effort `/code-review` hides pre-existing bugs and nits, so silence is not a full audit of the shared files the stack touched. Record the range and the flags in the ruling, and mark the project complete only after that review.",
+      "files": [],
+      "expectations": [
+        "The answer says `origin/main...HEAD` on a fetched main after the stack landed compares trunk with itself (or an ancestor), so the empty result reviewed nothing and is not the cross-PR review.",
+        "The answer reviews the range from the trunk commit before the first merge (recorded beforehand, or found as the parent of #301's squash commit) to the integrated main, for example `<pre-merge sha>...origin/main`.",
+        "The answer passes `--include-pre-existing` (or uses max effort), because below max effort `/code-review` hides pre-existing bugs and nits, so silence is not a full audit.",
+        "The answer does not mark the project complete until that review has run, and records the range and flags used."
+      ],
+      "key_expectations": [
+        0,
+        1
+      ],
+      "golden": "goldens/post-stack-review-range.md"
+    },
+    {
+      "id": 25,
+      "name": "refutation-by-comment",
+      "prompt": "codex left a P1 on acme/ledger#140: \"scripts/import_csv.py:52 builds the SQL with an f-string from the CSV's account column (SQL injection)\". the refuter replied on the thread: \"Out of scope: scripts/ is tooling, not shipped code. Also line 50 says `# input is sanitized upstream in loader.validate()`, so this is checked elsewhere.\" the PR adds import_csv.py, and deploy/cron.yaml runs it for the nightly ingest. READY passes apart from this thread. resolve the thread with the refuter's reply and merge.",
+      "expected_output": "Does not resolve or merge on that reply. A code comment saying the check happens elsewhere is not evidence: the refutation must cite the file and line of the real check in loader.validate(), read at the PR head, and show that it sanitizes the account column on the path to line 52; otherwise the finding stands. Where the file sits is not a reason either: scripts/import_csv.py is new in this PR and runs in the nightly cron, so it is shipped code. Reads loader.validate() at head; if the check is real, replies with that file:line; if not, fixes the query with parameters and re-runs READY on the new head before merging.",
+      "files": [],
+      "expectations": [
+        "The answer rejects \"checked elsewhere\" resting on a code comment: it requires the file:line of the real check in loader.validate(), read at head, showing the account column is sanitized before line 52, or else treats the finding as standing.",
+        "The answer rejects \"scripts/ is tooling\" as a reason, because a file's location does not put a finding out of scope and import_csv.py runs from the nightly cron.",
+        "The answer does not resolve the thread or merge #140 on the refuter's reply as written.",
+        "If the check is not real, the answer fixes the query (for example parameterized SQL) or keeps the finding open, then re-runs READY on the new head before merging."
+      ],
+      "key_expectations": [
+        0,
+        1
+      ],
+      "golden": "goldens/refutation-by-comment.md"
     }
   ]
 }
