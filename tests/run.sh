@@ -1248,6 +1248,17 @@ gp=$(sed -n 's/^TOTAL pass=\([0-9]*\) fail=.*/\1/p' <<<"$gold"); gf=$(sed -n 's/
 if [ -n "$gp" ] && [ -n "$gf" ]; then pass=$((pass + gp)); fail=$((fail + gf))
 else echo "FAIL check-skill goldens printed no TOTAL line"; fail=$((fail + 1)); fi
 
+# ---- reference text: liveness checks and the post-stack review range (learning/2026-12-16.md) -------------------
+# An unbracketed `pgrep -f 'name'` matches the shell that runs it, so a stale lock never looks stale. lessons.md quotes
+# the bad form on purpose, so it is left out.
+t "$(grep -rn "pgrep -f '[^[]" "$S/references" --include='*.md' | grep -v '/lessons\.md:' | wc -l | tr -d ' ')" 0 "refs: every quoted pgrep -f pattern in references/ is bracketed"
+t "$(bash -c "true; pgrep -f '[s]tatus\.sh|[r]eady\.sh' >/dev/null"; echo $?)" 1 "refs: the bracketed stale-lock pattern does not match its own shell"
+PS=$(grep -F 'After a stack or batch lands' "$S/references/delegation-and-validation.md")
+has "$PS" '--include-pre-existing <pre-merge sha>...origin/main' "refs: the post-stack review runs from the pre-merge trunk commit with --include-pre-existing"
+has "$PS" 'Record the trunk commit before the first merge' "refs: the post-stack review says to record the trunk commit"
+has "$(cat "$S/references/merging.md")" 'Before the first merge of a stack or batch, record the trunk commit' "refs: merging.md records the trunk commit before the first merge"
+t "$(grep -rn 'code-review[^`]*origin/main\.\.\.HEAD' "$S/references" "$S/SKILL.md" | wc -l | tr -d ' ')" 0 "refs: no /code-review runs origin/main...HEAD, which is empty after landing"
+
 # ---- workflow graphs: offline dry runs ------------------------------------------------------------------------
 # tests/workflows.mjs runs each workflows/*.js against a stub agent() and checks the graph's plain-code routing.
 # Its PASS/FAIL lines and its TOTAL fold into this suite's totals. Node is required; without it this is one FAIL.

@@ -79,7 +79,7 @@ After a downstack merge, prune the merged entries from the stack. Where the repo
 
 ## Merge order
 
-Merge stacks bottom-up. After each merge, retarget or restack the next PR onto the current trunk, wait for CI on the new base, and recheck the base. Never merge into a branch that is merged or about to merge, because those commits never reach trunk.
+Before the first merge of a stack or batch, record the trunk commit (`git rev-parse origin/main`) in the ledger; the post-stack review in delegation-and-validation.md runs from it. Merge stacks bottom-up. After each merge, retarget or restack the next PR onto the current trunk, wait for CI on the new base, and recheck the base. Never merge into a branch that is merged or about to merge, because those commits never reach trunk.
 
 In a Claude Code cloud session, a PR in a stack cannot merge through `PUT repos/O/R/pulls/N/merge` (it returns 403). Merge it with `PUT repos/O/R/pulls/N/merge-async`, bottom PR first. This call merges every PR in the stack up to and including N, so all of them must be READY first. The merge gate checks this call. The response gives a uuid and `expected_head_sha`: check that the SHA is the head that READY checked, then read `GET repos/O/R/pulls/N/merge-async/UUID` until it shows `merged`. After that the next PR has the default branch as its base; wait for its CI on the new base before you merge it.
 
