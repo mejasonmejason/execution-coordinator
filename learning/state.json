@@ -1,6 +1,6 @@
 {
- "last_run": "2026-12-11",
- "last_report": "learning/2026-12-11.md",
+ "last_run": "2026-12-12",
+ "last_report": "learning/2026-12-12.md",
  "seen": [
   "https://arxiv.org/abs/2602.12670",
   "https://arxiv.org/abs/2608.21156",
@@ -23,6 +23,7 @@
   "https://code.claude.com/docs/en/changelog@2026-12-08",
   "https://code.claude.com/docs/en/changelog@2026-12-09",
   "https://code.claude.com/docs/en/changelog@2026-12-10",
+  "https://code.claude.com/docs/en/changelog@2026-12-11",
   "https://code.claude.com/docs/en/claude-projects.md@2026-11-29",
   "https://code.claude.com/docs/en/claude-projects.md@unknown",
   "https://code.claude.com/docs/en/claude-projects@2026-11-29",
@@ -43,6 +44,7 @@
   "https://github.com/anthropics/claude-plugins-official/commit/97d4867@2026-12-08",
   "https://github.com/anthropics/claude-plugins-official/commit/9b1b0188cc150f706d18ea1a9413dffeb844716f@2026-12-04",
   "https://github.com/anthropics/claude-plugins-official/commit/c15aa69@2026-12-07",
+  "https://github.com/anthropics/claude-plugins-official/commit/d510031@2026-12-11",
   "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/claude-security@2026-11-29",
   "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/ralph-loop@2026-11-29",
   "https://github.com/anthropics/claude-quickstarts/blob/main/pr-review-crew/GUIDE.md@2026-12-09",
@@ -58,8 +60,10 @@
   "https://github.com/mejasonmejason/execution-coordinator/issues/17",
   "https://github.com/mejasonmejason/execution-coordinator/issues/1@2026-10-16",
   "https://github.com/mejasonmejason/execution-coordinator/issues/20@2026-12-07",
+  "https://github.com/mejasonmejason/execution-coordinator/issues/29@2026-12-11",
   "https://github.com/mejasonmejason/execution-coordinator/issues/2@2026-10-16",
   "https://github.com/mejasonmejason/execution-coordinator/issues/30@2026-12-08",
+  "https://github.com/mejasonmejason/execution-coordinator/issues/43@2026-12-11",
   "https://github.com/mejasonmejason/execution-coordinator/pull/28@2026-12-07",
   "https://github.com/mejasonmejason/execution-coordinator/pull/32@2026-12-08",
   "https://github.com/mejasonmejason/execution-coordinator/pull/34@2026-12-09",
@@ -72,6 +76,7 @@
   "https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md@2026-12-07",
   "https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md@2026-12-08",
   "https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md@2026-12-10",
+  "https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md@2026-12-11",
   "https://todatabeyond.substack.com/p/loops-vs-graphs-for-ai-coding-agents",
   "https://www.aibuilderclub.com/blog/graph-engineering-with-claude-code",
   "https://www.anthropic.com/research/building-c-compiler",
@@ -89,8 +94,9 @@
  "unreachable": {
   "https://x.com/mentalium_/status/2124177042778321182": "HTTP 402 login wall (2026-11-29)",
   "x-ai-topic": "no X reader post in inbox #33 since 2026-12-10 (2026-12-10, 2026-12-11; issue #33 has no comments at all). Earlier: no Claude in Chrome tools in the cloud session (2026-11-29, 2026-12-07, 2026-12-08, 2026-12-09)",
-  "trigger-health": "list_triggers not available in the scheduled session (2026-12-07, 2026-12-08, 2026-12-09, 2026-12-10, 2026-12-11)",
-  "github-commit-pages": "HTTP 403 via session proxy for github.com commit pages and api.github.com for other repos (2026-12-10, 2026-12-11); skeptic nodes read them, this session could not"
+  "trigger-health": "list_triggers not available in the scheduled session (2026-12-07, 2026-12-08, 2026-12-09, 2026-12-10, 2026-12-11, 2026-12-12)",
+  "github-commit-pages": "HTTP 403 via session proxy for api.github.com on other repos (2026-12-10, 2026-12-11, 2026-12-12); public git clone works and was used on 2026-12-12",
+  "x-posts-direct": "x.com status pages return HTTP 402 to skeptics (2026-12-12); X is read through inbox #33, and posts without a linked source cannot be verified"
  },
  "note": "seen holds finding keys url@YYYY-MM-DD (the date of the item itself). A plain URL is permanently seen. Changelogs, docs and repo trees are keyed by date so later entries at the same URL are still reported."
 }
