@@ -83,8 +83,11 @@ const REFUTE = {
     refuted: { type: 'boolean' },
     status: { type: 'string', enum: ['supported', 'refuted', 'unverified'], description: 'timeout or rate limit = unverified' },
     evidence: { type: 'string' },
+    diff_complete: { type: 'boolean', description: 'status=supported needs true, and true means you read the whole base..head diff, every changed file. ' +
+      'Only a refutation of one specific finding may count every file that finding cites, read in full at head, instead. ' +
+      'false when any diff output was cut' },
   },
-  required: ['refuted', 'status', 'evidence'],
+  required: ['refuted', 'status', 'evidence', 'diff_complete'],
 }
 
 phase('Discover')
@@ -111,7 +114,11 @@ const audited = await pipeline(
       `A script says PR ${pr.url} is READY at ${audit.head_sha}. Try to refute that with fresh eyes, using only the PR, its ` +
       `diff (base..head) and its checks. Check against ${DIR}/SKILL.md "READY and MERGE": AI reviews cover this head, every ` +
       'comment has a reply or disposition, environment evidence is posted, expected non-required checks ran (green can mean ' +
-      'skipped). Default to refuted=true when uncertain; a timeout is status=unverified. ' + RULE,
+      'skipped). To call it supported (no defect), read the whole base..head diff, every changed file, and set ' +
+      'diff_complete=true only then; files you cite are not enough for a pass. Only a refutation of one specific finding ' +
+      '(pre-existing, or not on a changed line) may instead rest on every file that finding cites, read in full at head. ' +
+      'If any diff output was cut, write [... diff truncated ...] in the evidence and set diff_complete=false (#21). ' +
+      'Default to refuted=true when uncertain; a timeout is status=unverified. ' + RULE,
       { label: `refute:#${pr.number}`, phase: 'Refute', schema: REFUTE })
       .then(refute => ({ pr, audit, refute }), () => ({ pr, audit, refute: null }))  // a thrown skeptic is unverified
   },
@@ -121,8 +128,13 @@ const audited = await pipeline(
 // A stage that throws leaves null in its inventory slot. Keep the PR, so a failed auditor still gets a reaudit action.
 const rows = inv.prs.map((pr, i) => audited[i] || { pr, audit: null, refute: null })
 // A READY claim survives only when the skeptic both failed to refute it and called it supported; a contradictory
-// verdict (refuted=true with status=supported) is investigated, never merged.
-const survived = r => Boolean(r.refute && r.refute.refuted === false && r.refute.status === 'supported')
+// verdict (refuted=true with status=supported) is investigated, never merged. A skeptic that did not read the whole
+// diff saw a cut-off view, so its verdict is unverified, never a pass (#21). Only the boolean true counts, and a
+// verdict that also carries the truncation marker contradicts itself, so it is not complete whatever the boolean says.
+const sawCut = v => Object.values(v).some(x => typeof x === 'string' && /diff truncated/i.test(x))
+const wholeDiff = v => v.diff_complete === true && !sawCut(v)
+const passed = v => Boolean(v && v.refuted === false && v.status === 'supported')
+const survived = r => passed(r.refute) && wholeDiff(r.refute)
 const readyNums = new Set(rows.filter(r => r.audit && r.audit.ready_exit === 0 && survived(r)).map(r => r.pr.number))
 // Stacks merge bottom-up, one at a time: a PR whose stack parent is still open waits for that merge, then the next
 // sweep re-audits it on its retargeted base. Only a PR with no open PR below it can be a merge candidate. depends_on
@@ -152,7 +164,9 @@ for (const r of rows) {
   } else if (audit.ready_exit === 0) {
     // READY by script but the claim did not survive: refuted, contradictory, unverified, or the skeptic returned nothing.
     actions.push({ pr: pr.number, kind: 'investigate-ready',
-      why: refute ? `${refute.status}: ${refute.evidence}` : 'unverified: the skeptic returned no verdict' })
+      why: !refute ? 'unverified: the skeptic returned no verdict'
+        : passed(refute) && !wholeDiff(refute) ? `unverified: the skeptic did not read the whole diff (${refute.evidence})`
+        : `${refute.status}: ${refute.evidence}` })
   }
 }
 for (const t of inv.tasks) {

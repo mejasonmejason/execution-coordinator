@@ -36,7 +36,9 @@ It blocks on:
 
 Branch protection and rulesets supply the required checks. If that list is unreadable, the script warns and counts every reported check as required.
 
-It warns on failing non-required checks, deleted tests, changed CI, test or lint config, and a head that does not descend from the dispatch base.
+It warns on failing non-required checks, deleted tests, changed CI, test or lint config, a head that does not descend from the dispatch base, and a Claude Approvals run that ended neutral.
+
+`BLOCK human approval: <name>` is a gate only a person clears: a Claude Approvals run in progress and waiting on a reviewer, or any check that ended `action_required`. It blocks exactly where the check would. A Claude Approvals run that is queued, or that ended failure, cancelled, timed out or stale, stays `check pending` or `check failed`. Report a human approval with its link; never task an executor to fix it, and never override it. Read `.claude/approvals.yml` on the default branch for who can approve which paths, because a policy change in an open PR does not apply yet. A failed Code Review that is stale after a fix can hold the check: post `@claude review` once, and only with recorded authority, because the review is billed. `WARN Claude Approvals ended neutral (observe mode)` means observe mode, which proves no approval.
 
 ## The merge gate and overrides
 
@@ -46,7 +48,7 @@ The gate checks a merge only when the merge is its own top-level command, option
 
 The gate reads command text; it does not parse a shell. It over-blocks: any unquoted `(` or backtick anywhere in the command (even in an unrelated earlier command) makes it refuse a merge in the same command, so run the merge as its own tool call. It under-blocks obfuscated forms: quote-splitting inside the endpoint (`mer"ge"`), ANSI-C quoting (`$'pr'`), a merge built from variables, and a nested override inside braces or control-flow bodies. It guards against honest mistakes; rule 11 (a denial is not unavailability) controls the rest.
 
-Override only a blocker you have verified is wrong; an unreadable result (exit 3) is missing evidence, so fix its cause, or retry later if it is transient, instead: prefix the command with `COORD_READY_OVERRIDE="<reason>"`. The override is logged in `.coordinator/overrides.log`. Disclose it in your next report, because an undisclosed override hides a skipped gate.
+Never override `BLOCK human approval` (see What `scripts/ready.sh` checks). Override only a blocker you have verified is wrong; an unreadable result (exit 3) is missing evidence, so fix its cause, or retry later if it is transient, instead: prefix the command with `COORD_READY_OVERRIDE="<reason>"`. The override is logged in `.coordinator/overrides.log`. Disclose it in your next report, because an undisclosed override hides a skipped gate.
 
 ## Get reviews
 

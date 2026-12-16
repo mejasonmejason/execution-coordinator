@@ -93,6 +93,7 @@
  ],
  "unreachable": {
   "https://x.com/mentalium_/status/2124177042778321182": "HTTP 402 login wall (2026-11-29)",
+  "x-ai-topic": "no X reader post in inbox #33 since 2026-12-10 (2026-12-10, 2026-12-11; issue #33 has no comments at all). Earlier: no Claude in Chrome tools in the cloud session (2026-11-29, 2026-12-07, 2026-12-08, 2026-12-09)",
   "trigger-health": "list_triggers not available in the scheduled session (2026-12-07, 2026-12-08, 2026-12-09, 2026-12-10, 2026-12-11, 2026-12-12)",
   "github-commit-pages": "HTTP 403 via session proxy for api.github.com on other repos (2026-12-10, 2026-12-11, 2026-12-12); public git clone works and was used on 2026-12-12",
   "x-posts-direct": "x.com status pages return HTTP 402 to skeptics (2026-12-12); X is read through inbox #33, and posts without a linked source cannot be verified"
