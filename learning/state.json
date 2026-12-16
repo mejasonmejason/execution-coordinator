@@ -1,6 +1,6 @@
 {
- "last_run": "2026-12-15",
- "last_report": "learning/2026-12-15.md",
+ "last_run": "2026-12-16",
+ "last_report": "learning/2026-12-16.md",
  "seen": [
   "https://arxiv.org/abs/2602.12670",
   "https://arxiv.org/abs/2608.21156",
@@ -109,13 +109,35 @@
   "https://github.com/mejasonmejason/execution-coordinator/issues/22@2026-12-07#22-25fedhon",
   "https://github.com/mejasonmejason/execution-coordinator/issues/24@2026-12-07#24-em0fztdy",
   "https://github.com/mejasonmejason/execution-coordinator/issues/26@2026-12-07#26-237zuzyl",
-  "https://github.com/mejasonmejason/execution-coordinator/issues/27@2026-12-08#27-q1w9cvt2"
+  "https://github.com/mejasonmejason/execution-coordinator/issues/27@2026-12-08#27-q1w9cvt2",
+  "https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md@2026-12-15#fixed-claude-restarting-a-background-com-iz93kfru",
+  "https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md@2026-12-15#fixed-a-slow-commit-or-push-being-moved-nmzfr9rt",
+  "https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md@2026-12-15#changed-code-review-in-the-terminal-and-cy40zs1r",
+  "https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md@2026-12-15#fixed-claude-code-signing-you-out-of-the-q6m7phok",
+  "https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md@2026-12-15#linux-fixed-pkill-f-ending-the-bash-comm-bfkqjj15",
+  "https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md@2026-12-15#added-a-warning-on-stderr-when-claude-p-v3oay245",
+  "https://github.com/anthropics/claude-cookbooks/commit/6456e20168a6041444f863c702f8b742497b27a1@2026-12-15#6456e20-b0u70xmx",
+  "https://code.claude.com/docs/en/changelog@2026-12-15#changed-code-review-in-the-terminal-and-cy40zs1r",
+  "https://code.claude.com/docs/en/changelog@2026-12-15#fixed-claude-restarting-a-background-com-iz93kfru",
+  "https://learn.chatgpt.com/docs/changelog@2026-12-15#66678-jmm15bhs",
+  "https://github.com/mejasonmejason/execution-coordinator/issues/21@2026-12-07#learning-refuter-sees-whole-diff-2hxrkv2z",
+  "https://github.com/mejasonmejason/execution-coordinator/issues/22@2026-12-07#learning-interrupt-hook-ft9cinyo",
+  "https://github.com/mejasonmejason/execution-coordinator/issues/24@2026-12-07#learning-review-md-at-kickoff-0xcjrm7x",
+  "https://github.com/mejasonmejason/execution-coordinator/issues/26@2026-12-07#learning-reviewer-range-ownership-whl549i5",
+  "https://github.com/mejasonmejason/execution-coordinator/issues/27@2026-12-07#learning-port-evals-to-plugin-eval-owlsj470",
+  "https://github.com/mejasonmejason/execution-coordinator/issues/25@2026-12-11#learning-foreground-and-workflow-resume-2cro1hho",
+  "https://github.com/mejasonmejason/execution-coordinator/issues/30@2026-12-10#learning-skill-md-headroom-and-a-charact-r45l235f",
+  "https://github.com/mejasonmejason/execution-coordinator/issues/31@2026-12-12#learning-executor-safety-after-claude-co-seg330kk",
+  "https://github.com/mejasonmejason/execution-coordinator/commit/205d224d5191206949ce14e2f9168fc968ccb3ef@2026-12-15#205d224d5191206949ce14e2f9168fc968ccb3ef-gc2j8zfp",
+  "https://t.co/mAGVsZgNqR@2026-12-15#2132938335861809527-1b7zgrwh",
+  "https://alignment.anthropic.com/reports/active-concealment-of-information/@2026-12-16#2132995845255803075-g3i7uplr",
+  "https://github.com/marckrenn/claude-code-changelog/releases/tag/v2.1.348@2026-12-15#claude-code-2-1-348-is-now-available-104-2keagowj"
  ],
  "unreachable": {
   "https://x.com/mentalium_/status/2124177042778321182": "HTTP 402 login wall (2026-11-29)",
-  "trigger-health": "list_triggers not available in the scheduled session (2026-12-07, 2026-12-08, 2026-12-09, 2026-12-10, 2026-12-11, 2026-12-12, 2026-12-13, 2026-12-14, 2026-12-15)",
+  "trigger-health": "list_triggers not available in the scheduled session (2026-12-07, 2026-12-08, 2026-12-09, 2026-12-10, 2026-12-11, 2026-12-12, 2026-12-13, 2026-12-14, 2026-12-15, 2026-12-16)",
   "github-commit-pages": "HTTP 403 via session proxy for api.github.com on other repos (2026-12-10 to 2026-12-13); skeptics read public pages with WebFetch and public clones instead",
-  "x-posts-direct": "x.com status pages return HTTP 402 to skeptics (2026-12-12, 2026-12-14, 2026-12-15: 7 of 8 inbox items unverifiable); X is read through inbox #33, and posts without a linked source cannot be verified"
+  "x-posts-direct": "x.com status pages return HTTP 402 to skeptics (2026-12-12, 2026-12-14, 2026-12-15: 7 of 8 inbox items unverifiable); X is read through inbox #33, and posts without a linked source cannot be verified 2026-12-16: X items verified through their linked sources."
  },
  "note": "seen holds finding keys url@YYYY-MM-DD (the date of the item itself). A plain URL is permanently seen. Changelogs, docs and repo trees are keyed by date so later entries at the same URL are still reported."
 }
