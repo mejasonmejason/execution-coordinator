@@ -64,7 +64,7 @@ The verdict follows these rules:
 Both scripts write under the `.coordinator/.lock` directory:
 
 - A dispatch update that finds the record changed while it ran exits 5. Run it again.
-- A script waits up to `COORD_LOCK_TRIES` tries of 0.1 seconds for the lock (default 100; 0 means one try). A lock still held after that is either a slow live writer or left over from a stopped process. Check that no `status.sh` or `ready.sh` process is running (`pgrep -f '[s]tatus\.sh|[r]eady\.sh'`; the brackets keep the pattern from matching the shell that runs the check, which an unbracketed `pgrep -f` inside a `bash -c` wrapper always does, so the lock would never look stale, learning/2026-12-16.md). Only then remove the lock (`rm -r .coordinator/.lock`) and run the command again; removing it under a live writer defeats the mutual exclusion.
+- A script waits up to `COORD_LOCK_TRIES` tries of 0.1 seconds for the lock (default 100; 0 means one try). A lock still held after that is either a slow live writer or left over from a stopped process. Check that no `status.sh` or `ready.sh` process is running (`pgrep -f '[s]tatus\.sh|[r]eady\.sh'`). The brackets matter: an unbracketed `pgrep -f` run inside a `bash -c` wrapper matches the wrapper's own command line, so the lock would never look stale (learning/2026-12-16.md). Only then remove the lock (`rm -r .coordinator/.lock`) and run the command again; removing it under a live writer defeats the mutual exclusion.
 
 ## Local or hosted
 
@@ -101,7 +101,7 @@ The check fails if free memory is under 30%, swap is 80% or more used while free
 ## Local test runs
 
 - Cap workers and force an exit, for example `jest --maxWorkers=2 --forceExit`, and run under a timeout. Test runners can keep workers alive after the last result prints.
-- After reading the result, confirm the whole process tree exited (`pgrep -f '[r]unner'`, with the first letter bracketed so the check does not match its own shell). Kill your own leftover tree. A parent that restarts workers needs the parent killed too.
+- After reading the result, confirm the whole process tree exited (`pgrep -f` with the runner's name and its first letter in brackets, for example `pgrep -f '[j]est'`, so the check does not match its own shell). Kill your own leftover tree. A parent that restarts workers needs the parent killed too.
 - A test tree older than 15 minutes whose result you already reported is orphaned: kill it.
 
 ## Hosted briefs
