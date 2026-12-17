@@ -108,8 +108,8 @@ Already applied, with no change needed, in every relevant post: the brief fields
 ## What we found about ourselves
 
 - **The loop's window hid the back catalog.** Each daily report said "anthropic-engineering: swept, nothing new", which was true for the window only. Four posts were in `seen` as plain URLs with no finding in any report, so nothing showed what was taken from them.
-- **`evals/README.md:132` is stale.** ✓ It says "(runs x 13 answers)"; `evals.json` now has 25 evals. Not fixed here.
-- **`scripts/check-skill.py` reports an error on this base.** ✓ "references/keepalive.md links to references/cloud-and-codex.md (references must be one level deep)". It comes from the base branch (#66), not from this change.
+- **`evals/README.md:132` was stale.** ✓ It said "(runs x 13 answers)"; `evals.json` now has 25 evals. Fixed in the follow-up commit.
+- **`scripts/check-skill.py` reported an error on this base.** ✓ "references/keepalive.md links to references/cloud-and-codex.md (references must be one level deep)". It came from the base branch (#66). Fixed in this PR.
 - **Two 2026-11-29 proposals have no open issue:** `dream-lessons` and `post-merge-tests`.
 - **SKILL.md still has no headroom** (✓ 19,988 of 20,000 characters). Four proposals below add text to it and stay blocked by #30.
 - A reader noted that `references/automations.md` tells a verifier task to delete itself, and that a fired session may not be able to delete its own scheduled task. Not tested here.
@@ -118,7 +118,29 @@ Already applied, with no change needed, in every relevant post: the brief fields
 
 - `learning/2026-12-17-engineering-backfill.md` (this report) and a `learning/README.md` row.
 - `learning/state.json`: the 30 post URLs as plain (permanently seen) keys. `last_run` and `last_report` are unchanged, so the daily loop's window is not affected.
-- No skill text, script or eval changed. No issue was opened: 27 learning issues are open, and the loop's cap is 3 new issues per run (#29). The owner chooses which proposals become issues.
+- The report commit changed no skill text, script or eval. No issue was opened: 27 learning issues are open, and the loop's cap is 3 new issues per run (#29). The owner chooses which proposals become issues.
+- `references/keepalive.md`: one link to another reference became a code-formatted file name, because `check-skill.py` failed on it (the link came in with #66).
+
+### Follow-up in the same PR: the eval runner (asked for by the owner)
+
+Six proposals from theme A are implemented in `evals/run_behavior.py`, with 16 new offline tests in `evals/test_evals.py` (47 pass):
+
+| proposal | what the runner does now |
+|---|---|
+| grader-model-differs-from-answer-model | `summary.md` starts with `SAME MODEL GRADED ITSELF` when the answer and grader models match; `behavior.json` has `same_model_graded` |
+| grader-unknown-verdict | the grader may answer "unknown"; it is not a pass, it has its own column, and a golden with an unknown key expectation is not caught |
+| behavior-run-invalid-on-error | an errored expectation is out of the pass rate; the summary starts with `INVALID RUN`; exit 1 |
+| known-good-reference-answers | `evals/references/<name>.md` must pass every expectation; `REFERENCE NOT PASSED` and exit 1 otherwise; 10 references seeded |
+| regrade-stored-answers | `--regrade <dir> --grader-model <other>` reports each verdict that differs |
+| eval-regression-counts-fully-passed-runs | `evals/README.md` counts a drop in "runs fully passed" as a regression |
+
+Live checks on 2026-12-17, grader claude-opus-5-5 (the stored grades came from claude-sonnet-5-5):
+
+- All 25 goldens are still caught under the new grader prompt. No golden got an "unknown".
+- 12 stored fully-passed answers were tried as references. 11 passed. `end-of-turn-keepalive` failed expectation 3, so it is not a reference.
+- `--regrade` on `v11.1-skill-only/existing-x1`: 41 verdicts compared, 1 differs. The answer for `merge-green-ci-unanswered-bot-thread` passed expectation 3 in the reference check and got "unknown" in the regrade, minutes apart, with the same grader model. That is grader noise within one model, so this answer is not a reference either.
+
+Not done here: `over-ceremony-evals`, `eval-noise-floor`, `held-out-evals`, `end-state-eval`, `model-change-ablation` and `evals-per-model`. The first two need paid full runs of the suite. No full eval run was made with the new grader prompt, so no pass rate under it exists yet.
 
 ## Proposals
 

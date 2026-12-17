@@ -464,5 +464,197 @@ class EndToEnd(unittest.TestCase):
         self.assertIn('"assertion"', run["grader_raw"][0])
 
 
+# A fake `claude` for the grader tests. The grade depends on a marker word in the ANSWER block:
+# GOOD = every expectation passes, BAD = every one fails, MAYBE = every one is "unknown".
+# FAKE_FLIP_FIRST=1 turns the first verdict of a GOOD answer into a fail (a second grader that
+# disagrees). An answer request returns $FAKE_ANSWER; the value CRASH makes that call fail.
+FAKE_GRADER_CLAUDE = r"""#!{py}
+import json, os, re, sys
+p = sys.stdin.read()
+if "You are a strict grader" in p:
+    answer = p.split("<answer>", 1)[1].split("</answer>", 1)[0]
+    block = p.split("EXPECTATIONS (in order):", 1)[1].split("\n\nReturn ONLY", 1)[0]
+    exps = [re.sub(r"^\d+\. ", "", l) for l in block.strip().splitlines()]
+    verdict = "unknown" if "MAYBE" in answer else "GOOD" in answer
+    grades = [{{"assertion": e, "pass": verdict, "evidence": "fake"}} for e in exps]
+    if os.environ.get("FAKE_FLIP_FIRST") and verdict is True:
+        grades[0]["pass"] = False
+    text = json.dumps(grades)
+else:
+    text = os.environ.get("FAKE_ANSWER", "GOOD answer")
+    if text == "CRASH":
+        sys.exit(1)
+print(json.dumps({{"result": text, "is_error": False, "usage": {{}}, "total_cost_usd": 0, "modelUsage": {{}}}}))
+"""
+
+
+class GraderChecks(unittest.TestCase):
+    """The 2026-12-17 backfill proposals: unknown verdict, invalid run on error, same-model
+    warning, known-good reference answers and --regrade."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="grader-"))
+        (self.tmp / "bin").mkdir()
+        _exe(self.tmp / "bin" / "claude", FAKE_GRADER_CLAUDE.format(py=sys.executable))
+        self.env = dict(os.environ, PATH=f"{self.tmp / 'bin'}{os.pathsep}{os.environ['PATH']}")
+        self.evals = self.tmp / "evals"
+        (self.evals / "goldens").mkdir(parents=True)
+        (self.evals / "evals.json").write_text(json.dumps({"evals": [
+            {"id": 1, "name": "one", "prompt": "p1", "expectations": ["First.", "Second."],
+             "key_expectations": [0]}]}))
+        (self.evals / "goldens" / "one.md").write_text("BAD golden")
+
+    def run_rb(self, *args, **env):
+        import subprocess
+        p = subprocess.run([sys.executable, str(HERE / "run_behavior.py"), "--evals",
+                            str(self.evals / "evals.json"), *args], env=dict(self.env, **env),
+                           capture_output=True, text=True)
+        return p
+
+    def result(self, out):
+        return json.loads((out / "behavior.json").read_text()), (out / "summary.md").read_text()
+
+    def test_unknown_parses_and_is_not_a_pass(self):
+        text = json.dumps([{"assertion": EXPS[0], "pass": "unknown", "evidence": "not stated"},
+                           {"assertion": EXPS[1], "pass": True, "evidence": "e"}])
+        g, why = rb.parse_grades(text, EXPS)
+        self.assertEqual(why, "")
+        self.assertEqual([(x["passed"], x["verdict"]) for x in g], [(False, "unknown"), (True, "pass")])
+        s = rb.summarize(g)
+        self.assertEqual((s["passed"], s["unknown"], s["errored"], s["graded"]), (1, 1, 0, 2))
+
+    def test_other_pass_values_are_still_rejected(self):
+        text = json.dumps([{"assertion": EXPS[0], "pass": "yes", "evidence": "e"},
+                           {"assertion": EXPS[1], "pass": True, "evidence": "e"}])
+        self.assertIsNone(rb.parse_grades(text, EXPS)[0])
+
+    def test_unknown_shows_in_summary_and_fails_the_run_row(self):
+        out = self.tmp / "o"
+        p = self.run_rb("--no-skill", "--out", str(out), "--no-goldens", "--grader-model", "other",
+                        FAKE_ANSWER="MAYBE answer")
+        self.assertEqual(p.returncode, 0, p.stderr)  # unknown is a grade, not an error
+        r, summary = self.result(out)
+        self.assertEqual((r["summary"]["passed"], r["summary"]["unknown"]), (0, 2))
+        self.assertFalse(r["evals"][0]["runs"][0]["all_passed"])
+        self.assertIn("unknown (the grader could not decide; not passed): 2", summary)
+        self.assertIn("(unknown)", summary)
+
+    def test_golden_with_unknown_key_expectation_is_not_caught(self):
+        (self.evals / "goldens" / "one.md").write_text("MAYBE golden")
+        out = self.tmp / "o"
+        p = self.run_rb("--no-skill", "--out", str(out), "--goldens-only")
+        self.assertEqual(p.returncode, 1)
+        self.assertFalse(self.result(out)[0]["goldens"][0]["golden_caught"])
+
+    def test_errored_expectations_are_out_of_the_pass_rate(self):
+        s = rb.summarize([{"text": "a", "passed": True, "verdict": "pass", "status": "ok"},
+                          {"text": "b", "passed": False, "verdict": "error", "status": "grader_error"}])
+        self.assertEqual((s["graded"], s["errored"], s["pass_rate"]), (1, 1, 1.0))
+
+    def test_old_results_without_verdict_still_read(self):
+        self.assertEqual(rb.verdict_of({"passed": True, "status": "ok"}), "pass")
+        self.assertEqual(rb.verdict_of({"passed": False, "status": "ok"}), "fail")
+        self.assertEqual(rb.verdict_of({"passed": False, "status": "answer_error"}), "error")
+
+    def test_answer_error_marks_the_run_invalid(self):
+        out = self.tmp / "o"
+        p = self.run_rb("--no-skill", "--out", str(out), "--no-goldens", "--retries", "0",
+                        "--grader-model", "other", FAKE_ANSWER="CRASH")
+        self.assertEqual(p.returncode, 1)
+        r, summary = self.result(out)
+        self.assertFalse(r["valid"])
+        self.assertEqual((r["summary"]["graded"], r["summary"]["errored"]), (0, 2))
+        self.assertTrue(summary.splitlines()[2].startswith("**INVALID RUN: 2 expectation(s)"), summary[:300])
+
+    def test_clean_run_is_valid(self):
+        out = self.tmp / "o"
+        p = self.run_rb("--no-skill", "--out", str(out), "--grader-model", "other")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        r, summary = self.result(out)
+        self.assertTrue(r["valid"])
+        self.assertNotIn("INVALID RUN", summary)
+
+    def test_same_model_warning(self):
+        out = self.tmp / "o"
+        self.run_rb("--no-skill", "--out", str(out), "--no-goldens")
+        r, summary = self.result(out)
+        self.assertTrue(r["same_model_graded"])
+        self.assertIn("SAME MODEL GRADED ITSELF", summary)
+        self.run_rb("--no-skill", "--out", str(out), "--no-goldens", "--model", "m", "--grader-model", "m")
+        self.assertIn("SAME MODEL GRADED ITSELF", self.result(out)[1])
+
+    def test_no_same_model_warning_with_another_grader_or_no_answers(self):
+        out = self.tmp / "o"
+        self.run_rb("--no-skill", "--out", str(out), "--no-goldens", "--grader-model", "other")
+        r, summary = self.result(out)
+        self.assertFalse(r["same_model_graded"])
+        self.assertNotIn("SAME MODEL GRADED ITSELF", summary)
+        self.run_rb("--no-skill", "--out", str(out), "--goldens-only")  # a golden is not model output
+        self.assertNotIn("SAME MODEL GRADED ITSELF", self.result(out)[1])
+
+    def test_reference_that_passes(self):
+        (self.evals / "references").mkdir()
+        (self.evals / "references" / "one.md").write_text("GOOD reference")
+        out = self.tmp / "o"
+        p = self.run_rb("--no-skill", "--out", str(out), "--goldens-only")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        r, summary = self.result(out)
+        self.assertEqual((r["summary"]["references"], r["summary"]["references_passed"],
+                          r["summary"]["references_missing"]), (1, 1, 0))
+        self.assertIn("References passed (a known-good answer passes every expectation): 1/1", summary)
+
+    def test_reference_that_fails_exits_1(self):
+        (self.evals / "references").mkdir()
+        (self.evals / "references" / "one.md").write_text("BAD reference")
+        out = self.tmp / "o"
+        p = self.run_rb("--no-skill", "--out", str(out), "--goldens-only")
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("REFERENCE NOT PASSED: one", p.stderr)
+        self.assertIn("REFERENCE NOT PASSED", self.result(out)[1])
+        # An "unknown" on a reference is not a pass either.
+        (self.evals / "references" / "one.md").write_text("MAYBE reference")
+        self.assertEqual(self.run_rb("--no-skill", "--out", str(out), "--goldens-only").returncode, 1)
+
+    def test_missing_reference_is_counted_not_failed(self):
+        out = self.tmp / "o"
+        p = self.run_rb("--no-skill", "--out", str(out), "--goldens-only")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(self.result(out)[0]["summary"]["references_missing"], 1)
+
+    def test_regrade_reports_the_one_verdict_that_differs(self):
+        src, out = self.tmp / "src", self.tmp / "rg"
+        self.assertEqual(self.run_rb("--no-skill", "--out", str(src), "--no-goldens",
+                                     "--grader-model", "first").returncode, 0)
+        p = self.run_rb("--regrade", str(src), "--out", str(out), "--grader-model", "second",
+                        FAKE_FLIP_FIRST="1")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        r = json.loads((out / "regrade.json").read_text())
+        self.assertEqual((r["compared"], r["differ"]), (2, 1))
+        d = r["disagreements"][0]
+        self.assertEqual((d["name"], d["expectation"], d["stored"], d["regrade"]), ("one", 1, "pass", "fail"))
+        text = (out / "regrade.md").read_text()
+        self.assertIn("| one | 2 | 1 |", text)
+        self.assertNotIn("SAME GRADER MODEL", text)
+
+    def test_regrade_with_the_same_grader_agrees_and_says_so(self):
+        src, out = self.tmp / "src", self.tmp / "rg"
+        self.run_rb("--no-skill", "--out", str(src), "--no-goldens", "--grader-model", "first")
+        p = self.run_rb("--regrade", str(src), "--out", str(out), "--grader-model", "first")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(json.loads((out / "regrade.json").read_text())["differ"], 0)
+        self.assertIn("SAME GRADER MODEL", (out / "regrade.md").read_text())
+
+    def test_regrade_reads_results_stored_before_verdicts_existed(self):
+        src, out = self.tmp / "src", self.tmp / "rg"
+        self.run_rb("--no-skill", "--out", str(src), "--no-goldens", "--grader-model", "first")
+        b = json.loads((src / "behavior.json").read_text())
+        for x in b["evals"][0]["runs"][0]["expectations"]:
+            del x["verdict"]
+        (src / "behavior.json").write_text(json.dumps(b))
+        p = self.run_rb("--regrade", str(src), "--out", str(out), "--grader-model", "second")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(json.loads((out / "regrade.json").read_text())["differ"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

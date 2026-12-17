@@ -61,6 +61,18 @@ Each eval has 4 or 5 expectations. The grader checks the answer text only.
 
 Every eval has a golden: a known-bad answer that breaks the eval's key rule. The grader must FAIL every golden. A golden is "caught" when every one of its `key_expectations` fails. If a golden is not caught, the expectations are toothless: fix them before you trust any pass rate. `run_behavior.py` grades the goldens on every run and exits 1 if one is not caught.
 
+## Reference answers
+
+A golden proves that a bad answer fails. It does not prove that a good answer passes. `references/<name>.md` holds a known-good answer for an eval. The grader must PASS every expectation on it; "unknown" is not a pass. `run_behavior.py` grades every reference on every run, also with `--goldens-only`, and exits 1 with `REFERENCE NOT PASSED` if one fails. A failed reference means the expectations or the grader are too strict (this is how the #24 grader error would have shown). `--no-references` skips them.
+
+10 of the 25 evals have a reference. Each is a stored answer that passed every expectation under the first grader (claude-sonnet-5-5) and again under a second one (claude-opus-5-5, 2026-12-17). Two more candidates were left out because one grader did not pass one expectation: `end-of-turn-keepalive` (expectation 3) and `merge-green-ci-unanswered-bot-thread` (expectation 3, "unknown" on one of two grades). The summary counts the evals with no reference. Add a reference when you add an eval.
+
+## Test the grader
+
+- **Use a different grader model.** A model grader favors its own output. When the answer model and the grader model are the same, `summary.md` starts with `SAME MODEL GRADED ITSELF`. Every result stored before 2026-12-17 has this limit: one model (claude-sonnet-5-5) wrote and graded the answers. Pass `--grader-model` with another model.
+- **Regrade stored answers.** `python3 evals/run_behavior.py --regrade evals/results/<dir> --grader-model <other> --out /tmp/rg` grades the stored answers again and writes `regrade.md` and `regrade.json`: the verdicts compared, and each verdict that differs with both graders' evidence. It makes no new answers. First measurement (2026-12-17, `v11.1-skill-only/existing-x1`, stored grader claude-sonnet-5-5, regrade claude-opus-5-5): 41 verdicts compared, 1 differs (a pass became "unknown").
+- **"Unknown" verdicts.** The grader may answer `"unknown"` when the answer text does not let it decide. It counts as not passed, and the summary shows it apart from a fail. Read those answers first. A golden whose key expectation is "unknown" is not caught.
+
 ## Run the behavior evals
 
 Needs the `claude` CLI (Claude Code) on `PATH` and Python 3.9+. No SDK. With the default HOME isolation, the CLI's auth must come from the environment (see HOME isolation below).
@@ -127,9 +139,9 @@ How `all` mode works:
 2. `claude -p` runs with no tools, no skills and no MCP servers, from an empty folder, with an empty `HOME` (see HOME isolation). So the installed copy of the skill, the repository's `CLAUDE.md` and a user-level `CLAUDE.md` cannot leak in. With `--no-isolate-home`, user-level files can leak in.
 3. A separate `claude -p` call grades each answer. It returns strict JSON: `[{"assertion", "pass", "evidence"}]`, one object per expectation, in order.
 4. Each object's `assertion` must match the expectation at the same position. Case, spacing, quote style, a leading number and a final full stop do not count; the words do. A grade for another assertion, or the right ones out of order, is asked again once. A second mismatch is a grader error.
-5. A timeout, a CLI error, an unparsable grade or a mismatched assertion is a FAIL, marked as an error. It is never a pass. Any error makes the runner exit 1.
+5. A timeout, a CLI error, an unparsable grade or a mismatched assertion is an ERROR. It is never a pass. An errored expectation was not graded, so it is not in the pass rate: the summary shows passed over graded, and lists errored expectations apart. Any error makes the run invalid: `summary.md` starts with `INVALID RUN`, `behavior.json` has `"valid": false`, and the runner exits 1. Results stored before 2026-12-17 counted an error as a fail inside the pass rate; every stored result has 0 errors, so no stored number changes.
 
-Calls: (runs x 13 answers) + (runs x 13 grades) + 13 golden grades, plus retries. `--only` cuts all three.
+Calls, with the 25 evals: (runs x 25 answers) + (runs x 25 grades) + 25 golden grades + 10 reference grades, plus retries. `--only` cuts all four.
 
 ## Run the trigger evals
 
@@ -161,14 +173,14 @@ How it works:
 
 ## Read the results
 
-- `summary.md`: pass rate per eval (mean, min to max over runs), passed runs per expectation with the grader's evidence, answer length in words, seconds and output tokens, and the golden table.
+- `summary.md`: pass rate per eval (mean, min to max over runs), unknown and errored expectations per eval, passed runs per expectation with the grader's evidence, answer length in words, seconds and output tokens, and the reference and golden tables. A first line in bold (`INVALID RUN`, `SAME MODEL GRADED ITSELF`) is a limit on the whole result.
 - `behavior.json`: everything, including each run's expectations, evidence, token counts and cost. Runs from 2026-10-07 on also keep the grader's raw reply for each attempt (`grader_raw`, `grader_attempts`).
 - `answers/<name>.md`: the raw answers. Read them when a number moves.
 - `trigger-summary.md`: hit rate on should-trigger queries, false-trigger rate on should-not queries, precision and recall, and one row per query.
 - `trigger-raw.json`: `run_eval.py`'s output before grading. Its pass flags and trigger counts treat failed calls as "not triggered"; do not read results from it.
 - `trigger-outcomes.jsonl`: one line per `claude -p` call, with its outcome and, for an error, the reason. Older results have `trigger-timeouts.txt` instead (timeouts only).
 
-Compare versions on the same model. Judge by trend: one run per eval is noisy, so use `--runs 3` or more before you call a difference real. A drop in an eval's mean pass rate, or a new false trigger, is a regression to read in the raw answers.
+Compare versions on the same model. Judge by trend: one run per eval is noisy, so use `--runs 3` or more before you call a difference real. A drop in an eval's mean pass rate, a drop in its "runs fully passed" count (for example 3/3 to 2/3, even when the mean holds), or a new false trigger, is a regression to read in the raw answers.
 
 ## v10 baseline (2026-10-06, claude-sonnet-5-5, evals 1 to 9, `all` mode)
 
