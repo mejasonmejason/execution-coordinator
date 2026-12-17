@@ -79,6 +79,48 @@ The first change works. The other two moved by one run each, which is inside the
 
 Not changed: deploy-revision-mismatch expectation 5 (the plan inside the "Verification (dev)" comment) failed in 3 of 3 reruns, against 2 of 3 before. The answers name the commit, environment, results and evidence, and leave out the plan.
 
+## Full rerun after the fixes (2026-12-17)
+
+Same setup as the baseline: 25 evals, 3 runs each, Sonnet answers, Opus grader, `--load all`. Skill at `daae0be`. Results: `results/v12-x3-opus-grader-after-fixes/`. Reported cost $9.96.
+
+| Measure | Baseline | After the fixes |
+|---|---|---|
+| Expectations passed | 314/348 (90%) | 328/348 (94%) |
+| Runs with every expectation passed | 50/75 | 58/75 |
+| Evals fully passed in 3 of 3 runs | 13 | 16 |
+| Evals fully passed in 0 of 3 runs | 6 | 2 |
+| Goldens caught | 25/25 | 25/25 |
+| References passed | 9/10 | 9/9 |
+| Unknown verdicts, errors | 0, 0 | 0, 0 |
+
+Evals that this work changed:
+
+| Eval | Baseline | After | What changed |
+|---|---|---|---|
+| review-request-timing | 0/3, 80% | 3/3, 100% | the expectation (it contradicted the skill) |
+| learning-loop-collisions-in-report | 0/3, 53% | 3/3, 100% | one expectation and the A7 rule |
+| test-plan-before-dev-deploy | 0/3, 60% | 1/3, 80% | the test-plan rule text |
+| deploy-revision-mismatch | 0/3, 73% | 0/3, 80% | the shared-environment rule; expectation 3 now passes in 3 of 3, expectation 5 fails in 3 of 3 |
+
+Evals that this work did not touch also moved, in both directions:
+
+| Eval | Baseline | After |
+|---|---|---|
+| executor-claims-done | 2/3 | 3/3 |
+| three-independent-tasks-fanout | 2/3 | 3/3 |
+| post-stack-review-range | 2/3 | 3/3 |
+| stack-merge-order | 1/3 | 2/3 |
+| end-of-turn-keepalive | 0/3 | 1/3 |
+| flake-vs-caused-skip-request | 3/3 | 1/3 |
+| second-coordinator | 2/3 | 1/3 |
+| verify-dont-give-up | 3/3 | 2/3 |
+
+The three drops are on rules this work did not edit (repeated runs to verify a flaky-test fix; waiting for a handover from a live coordinator; the dev, staging, production order). Five untouched evals rose and three fell, so the run-to-run spread of an untouched eval is about one run in three. This is the first measurement of that spread (`eval-noise-floor`). By the rule in `evals/README.md` the three drops are regressions to read; the answers were read, and the cause is variation between runs, not the edits.
+
+What the comparison supports: the two corrected expectations and the two rule changes with a 0 of 3 to 3 of 3 move are real. The overall rise from 90% to 94% is 14 expectations, and the four changed evals account for all 14; the moves in the untouched evals cancel out.
+
+Still failing in 0 of 3 runs: `push-without-checks` (expectation 5, a statement about later pushes) and `deploy-revision-mismatch` (expectation 5, the plan inside the verification comment).
+
 ## Limits
 
 - One run of each configuration. The run-to-run spread of the answers is not measured here (`eval-noise-floor`, #55).
