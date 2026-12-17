@@ -65,6 +65,20 @@ On this run the two graders disagree on 3% of verdicts, in both directions, and 
 
 After the two eval fixes and the rule change, 3 evals still pass fully in 0 of 3 runs (deploy-revision-mismatch, test-plan-before-dev-deploy, push-without-checks). Two of them (deploy-revision-mismatch, test-plan-before-dev-deploy) show the skill's rules not being followed. Both rules sit deep in one reference file.
 
+## Rule changes for the two real misses (2026-12-17)
+
+`references/delegation-and-validation.md` changed in three places. Rerun: 3 runs per eval, Sonnet answers graded by Opus.
+
+| Rule change | Expectation | Before | After |
+|---|---|---|---|
+| "Run the plan" now says: do not redeploy over another team's build on a shared environment; use a namespaced target, or agree the deploy with that team first | deploy-revision-mismatch 3 | 1 of 3 | 3 of 3 |
+| The test plan's data bullet now asks for named test data per scenario | test-plan-before-dev-deploy 1 | 0 of 3 | 1 of 3 |
+| "Act on the review" is now its own paragraph: fix every gap or record it as an owned task, and say which | test-plan-before-dev-deploy 4 | 0 of 3 | 1 of 3 |
+
+The first change works. The other two moved by one run each, which is inside the noise of 3 runs, so they are not shown to work. In the failing runs the answer says "I write the plan and two reviewers check it" and does not list the plan's contents. The eval grades the answer text only, so it cannot tell a short description from a missing step. An eval that grades the written plan itself (`end-state-eval` in the backfill report) would settle it.
+
+Not changed: deploy-revision-mismatch expectation 5 (the plan inside the "Verification (dev)" comment) failed in 3 of 3 reruns, against 2 of 3 before. The answers name the commit, environment, results and evidence, and leave out the plan.
+
 ## Limits
 
 - One run of each configuration. The run-to-run spread of the answers is not measured here (`eval-noise-floor`, #55).
