@@ -52,7 +52,7 @@ bash "$S" set done "<fence met evidence>"
 bash "$S" get
 ```
 
-In a Claude Code cloud session, also mirror the status to the ledger and use the cloud session tools for later events, because the container and its status file end with the session. Install the hooks in the repo's `.claude/settings.json` there, because a cloud session loads only the settings in its checkout.
+In a Claude Code cloud session, also mirror the status to the ledger and use the cloud session tools for later events, because the container and its status file end with the session. Install the hooks in the repo's `.claude/settings.json` there, because a cloud session loads only the settings in its checkout. A cloud Project thread loads none of them, so the hooks do not run there (see the "Executor in a Project thread" row in `references/cloud-and-codex.md`).
 
 ## Rules for every agent
 
