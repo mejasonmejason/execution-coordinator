@@ -22,7 +22,7 @@ This is the first run of all 25 behavior evals with a grader model that differs 
 | Goldens caught | 25/25 |
 | References passed | 9/10 (the one that failed is no longer a reference; see `evals/README.md`) |
 
-13 evals passed fully in 3 of 3 runs. 7 evals passed fully in 0 of 3 runs:
+13 evals passed fully in 3 of 3 runs. 6 evals passed fully in 0 of 3 runs, and `stack-merge-order` in 1 of 3:
 
 | Eval | Mean pass rate | The expectation that fails |
 |---|---|---|
