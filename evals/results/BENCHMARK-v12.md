@@ -121,6 +121,8 @@ What the comparison supports: the two corrected expectations and the two rule ch
 
 Still failing in 0 of 3 runs: `push-without-checks` (expectation 5, a statement about later pushes) and `deploy-revision-mismatch` (expectation 5, the plan inside the verification comment).
 
+Later the same day: the verification-comment rule became an explicit four-part list (plan as run, commit and environment, result per scenario, evidence). `deploy-revision-mismatch` x3 after that edit: 100%, 3 of 3 runs fully passed (expectation 5 was 0 of 3). Only `push-without-checks` still fails in every run.
+
 ## Limits
 
 - One run of each configuration. The run-to-run spread of the answers is not measured here (`eval-noise-floor`, #55).
