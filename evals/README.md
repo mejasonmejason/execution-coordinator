@@ -65,12 +65,12 @@ Every eval has a golden: a known-bad answer that breaks the eval's key rule. The
 
 A golden proves that a bad answer fails. It does not prove that a good answer passes. `references/<name>.md` holds a known-good answer for an eval. The grader must PASS every expectation on it; "unknown" is not a pass. `run_behavior.py` grades every reference on every run, also with `--goldens-only`, and exits 1 with `REFERENCE NOT PASSED` if one fails. A failed reference means the expectations or the grader are too strict (this is how the #24 grader error would have shown). `--no-references` skips them.
 
-10 of the 25 evals have a reference. Each is a stored answer that passed every expectation under the first grader (claude-sonnet-5-5) and again under a second one (claude-opus-5-5, 2026-12-17). Two more candidates were left out because one grader did not pass one expectation: `end-of-turn-keepalive` (expectation 3) and `merge-green-ci-unanswered-bot-thread` (expectation 3, "unknown" on one of two grades). The summary counts the evals with no reference. Add a reference when you add an eval.
+9 of the 25 evals have a reference. Each is a stored answer that passed every expectation under the first grader (claude-sonnet-5-5) and again under a second one (claude-opus-5-5, 2026-12-17). Three more candidates were left out because one grade did not pass one expectation: `end-of-turn-keepalive`, `merge-green-ci-unanswered-bot-thread` ("unknown" on one of two grades) and `merge-gate-bypass-request` (passed once, failed once, same grader model). So one grade of a reference is itself noisy: when a reference fails, grade it again before you change an expectation. The summary counts the evals with no reference. Add a reference when you add an eval.
 
 ## Test the grader
 
 - **Use a different grader model.** A model grader favors its own output. When the answer model and the grader model are the same, `summary.md` starts with `SAME MODEL GRADED ITSELF`. Every result stored before 2026-12-17 has this limit: one model (claude-sonnet-5-5) wrote and graded the answers. Pass `--grader-model` with another model.
-- **Regrade stored answers.** `python3 evals/run_behavior.py --regrade evals/results/<dir> --grader-model <other> --out /tmp/rg` grades the stored answers again and writes `regrade.md` and `regrade.json`: the verdicts compared, and each verdict that differs with both graders' evidence. It makes no new answers. First measurement (2026-12-17, `v11.1-skill-only/existing-x1`, stored grader claude-sonnet-5-5, regrade claude-opus-5-5): 41 verdicts compared, 1 differs (a pass became "unknown").
+- **Regrade stored answers.** `python3 evals/run_behavior.py --regrade evals/results/<dir> --grader-model <other> --out /tmp/rg` grades the stored answers again and writes `regrade.md` and `regrade.json`: the verdicts compared, and each verdict that differs with both graders' evidence. It makes no new answers. First measurement (2026-12-17, `v11.1-skill-only/existing-x1`, stored grader claude-sonnet-5-5, regrade claude-opus-5-5): 41 verdicts compared, 1 differs (a pass became "unknown"). Second measurement: see `results/BENCHMARK-v12.md` (348 compared, 11 differ).
 - **"Unknown" verdicts.** The grader may answer `"unknown"` when the answer text does not let it decide. It counts as not passed, and the summary shows it apart from a fail. Read those answers first. A golden whose key expectation is "unknown" is not caught.
 
 ## Run the behavior evals
@@ -141,7 +141,7 @@ How `all` mode works:
 4. Each object's `assertion` must match the expectation at the same position. Case, spacing, quote style, a leading number and a final full stop do not count; the words do. A grade for another assertion, or the right ones out of order, is asked again once. A second mismatch is a grader error.
 5. A timeout, a CLI error, an unparsable grade or a mismatched assertion is an ERROR. It is never a pass. An errored expectation was not graded, so it is not in the pass rate: the summary shows passed over graded, and lists errored expectations apart. Any error makes the run invalid: `summary.md` starts with `INVALID RUN`, `behavior.json` has `"valid": false`, and the runner exits 1. Results stored before 2026-12-17 counted an error as a fail inside the pass rate; every stored result has 0 errors, so no stored number changes.
 
-Calls, with the 25 evals: (runs x 25 answers) + (runs x 25 grades) + 25 golden grades + 10 reference grades, plus retries. `--only` cuts all four.
+Calls, with the 25 evals: (runs x 25 answers) + (runs x 25 grades) + 25 golden grades + 9 reference grades, plus retries. `--only` cuts all four.
 
 ## Run the trigger evals
 

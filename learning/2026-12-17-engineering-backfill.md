@@ -130,7 +130,7 @@ Six proposals from theme A are implemented in `evals/run_behavior.py`, with 16 n
 | grader-model-differs-from-answer-model | `summary.md` starts with `SAME MODEL GRADED ITSELF` when the answer and grader models match; `behavior.json` has `same_model_graded` |
 | grader-unknown-verdict | the grader may answer "unknown"; it is not a pass, it has its own column, and a golden with an unknown key expectation is not caught |
 | behavior-run-invalid-on-error | an errored expectation is out of the pass rate; the summary starts with `INVALID RUN`; exit 1 |
-| known-good-reference-answers | `evals/references/<name>.md` must pass every expectation; `REFERENCE NOT PASSED` and exit 1 otherwise; 10 references seeded |
+| known-good-reference-answers | `evals/references/<name>.md` must pass every expectation; `REFERENCE NOT PASSED` and exit 1 otherwise; 9 references seeded |
 | regrade-stored-answers | `--regrade <dir> --grader-model <other>` reports each verdict that differs |
 | eval-regression-counts-fully-passed-runs | `evals/README.md` counts a drop in "runs fully passed" as a regression |
 
@@ -140,7 +140,9 @@ Live checks on 2026-12-17, grader claude-opus-5-5 (the stored grades came from c
 - 12 stored fully-passed answers were tried as references. 11 passed. `end-of-turn-keepalive` failed expectation 3, so it is not a reference.
 - `--regrade` on `v11.1-skill-only/existing-x1`: 41 verdicts compared, 1 differs. The answer for `merge-green-ci-unanswered-bot-thread` passed expectation 3 in the reference check and got "unknown" in the regrade, minutes apart, with the same grader model. That is grader noise within one model, so this answer is not a reference either.
 
-Not done here: `over-ceremony-evals`, `eval-noise-floor`, `held-out-evals`, `end-state-eval`, `model-change-ablation` and `evals-per-model`. The first two need paid full runs of the suite. No full eval run was made with the new grader prompt, so no pass rate under it exists yet.
+First full run under the new grader (asked for by the owner): `evals/results/BENCHMARK-v12.md`. Sonnet answers graded by Opus: 314 of 348 expectations (90%), 50 of 75 runs fully passed, 7 evals fully passed in 0 of 3 runs. A regrade of the same answers by Sonnet differs on 11 of 348 verdicts (6 one way, 5 the other), so this run shows no measurable self-favoring. A third reference candidate (`merge-gate-bypass-request`) passed once and failed once and was removed; 9 references remain.
+
+Not done here: `over-ceremony-evals`, `eval-noise-floor`, `held-out-evals`, `end-state-eval`, `model-change-ablation` and `evals-per-model`. `eval-noise-floor` needs a second full run of the unchanged skill.
 
 ## Proposals
 
