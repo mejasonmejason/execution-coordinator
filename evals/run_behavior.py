@@ -573,7 +573,9 @@ def main() -> int:
     all_exps = [x for r in all_runs for x in r["expectations"]]
     errors = sum(1 for x in all_exps if x.get("status") != "ok")
     fixed_errors = sum(1 for g in goldens + references if g["grader_status"] != "ok")
-    answer_model, grader_model = args.model or "cli-default", args.grader_model or "cli-default"
+    # Claude.ask() falls back to --model when no grader model is given, so that is the grader then.
+    answer_model = args.model or "cli-default"
+    grader_model = args.grader_model or args.model or "cli-default"
     result = {
         "mode": "no-skill" if args.no_skill else "skill",
         "load": None if args.no_skill else args.load,
@@ -584,8 +586,8 @@ def main() -> int:
         "skill_chars": len(skill_text),
         "started_utc": started.isoformat(timespec="seconds"),
         "finished_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
-        "answer_model_requested": args.model or "cli-default",
-        "grader_model_requested": args.grader_model or "cli-default",
+        "answer_model_requested": answer_model,
+        "grader_model_requested": grader_model,
         "models_seen": sorted(claude.models_seen),
         # The grader should not be the model under test: a model grader favors its own output.
         "same_model_graded": bool(all_runs) and answer_model == grader_model,
@@ -681,7 +683,7 @@ def regrade(args) -> int:
     compared = sum(v["compared"] for v in per_eval.values())
     errors = sum(v["errors"] for v in per_eval.values())
     result = {"source": str(src), "stored_grader_model": old.get("grader_model_requested"),
-              "regrade_grader_model": args.grader_model or "cli-default",
+              "regrade_grader_model": args.grader_model or args.model or "cli-default",
               "models_seen": sorted(claude.models_seen), "compared": compared, "differ": len(diffs),
               "errors": errors, "skipped_runs": skipped, "per_eval": per_eval, "disagreements": diffs}
     out = Path(args.out)

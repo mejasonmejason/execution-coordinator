@@ -583,6 +583,15 @@ class GraderChecks(unittest.TestCase):
         self.run_rb("--no-skill", "--out", str(out), "--no-goldens", "--model", "m", "--grader-model", "m")
         self.assertIn("SAME MODEL GRADED ITSELF", self.result(out)[1])
 
+    def test_model_without_grader_model_is_self_graded(self):
+        # With --model m and no --grader-model, the grader call also runs on m.
+        out = self.tmp / "o"
+        self.run_rb("--no-skill", "--out", str(out), "--no-goldens", "--model", "m")
+        r, summary = self.result(out)
+        self.assertEqual(r["grader_model_requested"], "m")
+        self.assertTrue(r["same_model_graded"])
+        self.assertIn("SAME MODEL GRADED ITSELF", summary)
+
     def test_no_same_model_warning_with_another_grader_or_no_answers(self):
         out = self.tmp / "o"
         self.run_rb("--no-skill", "--out", str(out), "--no-goldens", "--grader-model", "other")
