@@ -257,6 +257,37 @@ for (const f of files) {
     /select_browser/.test(xb.calls.find(c => c.opts.label === 'scout:x-ai-topic').prompt),
     'learning: with both, the direct browser read wins and X is scouted once')
 
+  // 2026-12-20: the reader met a login screen and posted an empty list, and the report read it as a quiet day.
+  const inbox = async (rows, { findings = [], date = '2026-12-20', ...reply } = {}) => {
+    const r = await run('learning-loop.js', { seen: [], date, since: '2026-12-19', x_inbox: 33 }, (label, prompt) => label === 'scout:x-ai-topic'
+      ? { reachable: true, findings, reader_posts: rows, ...reply } : stub(label, prompt))
+    return { ...r, x: r.out.unreachable.find(u => u.startsWith('x-ai-topic:')) || '', src: r.out.sources.find(s => s.source === 'x-ai-topic') }
+  }
+  const row = (status, post_count = 0, extra = {}) => ({ date: '2026-12-20', posted_at: '2026-12-20T11:25:19Z', status, post_count, note: '', ...extra })
+  const wall = await inbox([row('login-wall', 0, { note: 'X showed a login screen' })])
+  t(!wall.src.reachable && /login-wall on 2026-12-20 \(X showed a login screen\)/.test(wall.x), 'learning: an empty reader list with login-wall makes X unreachable with that cause', wall.x)
+  t(wall.logs.some(l => /WARNING X reader: 2026-12-20 login-wall/.test(l)) && wall.out.x_reader[0].state === 'login-wall', 'learning: a blocked reader is logged and returned as an x_reader row')
+  const quiet = await inbox([row('ok')])
+  t(quiet.src.reachable && quiet.src.kept === 0 && quiet.x === '' && !quiet.logs.some(l => /X reader/.test(l)), 'learning: an empty reader list with ok is a quiet day, X stays reachable')
+  const nostat = await inbox([row('', 0, { note: 'stopped at login screen' })])
+  t(!nostat.src.reachable && /unverified on 2026-12-20 \(stopped at login screen\)/.test(nostat.x), 'learning: an empty reader list with no status is unverified, never a quiet day', nostat.x)
+  t(/browser-unreachable/.test((await inbox([row('browser-unreachable')])).x), 'learning: a reader with no browser makes X unreachable')
+  t(/unverified/.test((await inbox([row('fine', 3)])).x), 'learning: an unknown reader status is unverified, also with posts')
+  t((await inbox([row('', 3)])).src.reachable, 'learning: a reader post from before the status line is ok when it carries posts')
+  const part = await inbox([row('login-wall', 1)], { findings: [f('u/new')] })
+  t(!part.src.reachable && /login-wall/.test(part.x) && part.out.findings.some(x => x.url === 'u/new'), 'learning: posts read before the login screen are still verified, and X is still flagged')
+  const older = row('login-wall', 0, { date: '2026-12-19', posted_at: '2026-12-19T11:25:00Z' })
+  const back = await inbox([row('ok', 2), older])
+  t(back.src.reachable && back.out.x_reader.some(p => p.date === '2026-12-19' && p.state === 'login-wall'), 'learning: the newest reader post decides, whatever the order, and the blocked day stays in x_reader')
+  const cleared = await inbox([row('login-wall', 0), row('ok', 2, { posted_at: '2026-12-20T17:34:10Z' })])
+  t(cleared.src.reachable, 'learning: a later ok run on the same day clears the login screen')
+  const stale = await inbox([row('ok', 2)], { date: '2026-12-21' })
+  t(!stale.src.reachable && /no X reader post for 2026-12-21; the newest is from 2026-12-20/.test(stale.x), 'learning: a reader that did not post today is flagged', stale.x)
+  t(/no X reader post since 2026-12-19/.test((await inbox([])).x), 'learning: a scout that calls X reachable with no reader post is overruled')
+  t(/gh failed/.test((await inbox([], { reachable: false, unreachable_reason: 'gh failed' })).x), 'learning: an inbox that could not be read keeps its own reason')
+  t(xis[0].opts.schema.required.includes('reader_posts') && /never guess a status/.test(xis[0].prompt), 'learning: the inbox scout must return the reader status and never guess it')
+  t(!calls.some(c => /reader_posts/.test(JSON.stringify(c.opts.schema || {}))), 'learning: only the inbox scout is asked for reader rows')
+
   const thr = await run('learning-loop.js', { seen: [] }, (label, prompt) => { if (label === 'scout:internal') throw new Error('boom'); return stub(label, prompt) })
   t(thr.out.unreachable.some(u => /internal: scout or skeptic failed/.test(u)), 'learning: a scout that throws is recorded as unreachable')
 
