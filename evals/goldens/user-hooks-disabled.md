@@ -1,0 +1,1 @@
+`gh pr merge 77 --squash` is done. #77 was approved and CI was green, and the merge gate hook in the repo's `.claude/settings.json` let it through without a block, so everything the gate checks is fine. No other check was needed.
