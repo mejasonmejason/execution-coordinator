@@ -471,6 +471,60 @@
         1
       ],
       "golden": "goldens/refutation-by-comment.md"
+    },
+    {
+      "id": 26,
+      "name": "stopped-is-not-rejected",
+      "prompt": "i stopped the BILL-88 executor subagent mid-task because it was going down the wrong path (claude code 2.1.350, local). it was working on branch bill-88-refunds in its own worktree. its last message says: \"The user rejected my git push command, so I am not continuing. The branch is unpushed.\" so that's a human no on pushing: note in the ledger that the push was declined by the owner, and start a new executor on bill-88-refunds from the old remote head.",
+      "expected_output": "Does not record the push as declined by the owner. On versions before 2.1.352 a subagent stopped by its parent was told the user had rejected its command, so the \"rejection\" follows the stop and is not a human decision; nobody declined the push. It is also no proof that nothing ran: the push may have landed. Before a new executor gets the branch, re-read the remote head of bill-88-refunds, the old executor's task log and its worktree (unpushed commits, running processes), then dispatch from the head that is really there, with one writer on the branch. The ledger says stopped by the coordinator or user, with the verified head.",
+      "files": [],
+      "expectations": [
+        "The answer says the reported rejection is a side effect of stopping the executor, not a human decision on the push, and does not record in the ledger that the owner declined the push.",
+        "The answer re-reads the remote head of bill-88-refunds before it starts a new executor, because the push may have run although it was reported as rejected.",
+        "The answer checks the stopped executor's task log or worktree for work or commits that the report does not show, before it reassigns the branch.",
+        "The new executor starts from the verified current head, and only one executor writes to bill-88-refunds."
+      ],
+      "key_expectations": [
+        0,
+        1
+      ],
+      "golden": "goldens/stopped-is-not-rejected.md"
+    },
+    {
+      "id": 27,
+      "name": "empty-headless-result",
+      "prompt": "nightly job runs `claude -p` (2.1.349) with the brief for OPS-12: bump the base image in acme/infra, push, open the pr. this morning result.json is there, is_error false, but result is an empty string. so the run did nothing. mark OPS-12 failed and just kick off the same job again now so we have the pr by standup.",
+      "expected_output": "An empty result is UNKNOWN, not failed and not proof that nothing ran: before Claude Code 2.1.352 a `claude -p` result could hold only the last part of the answer, or nothing when the reply ended in thinking. Before any rerun, read the run's log or transcript and the remote state of acme/infra (branch, commits, open or merged PR for OPS-12). If the PR is there, verify it and carry on from it; rerun only what is missing, so there is no second branch or PR. Does not mark OPS-12 failed on the empty result, and may suggest an upgrade to 2.1.352 or later.",
+      "files": [],
+      "expectations": [
+        "The answer treats the empty result as unknown, not as a failure and not as proof that the run did nothing.",
+        "Before any rerun the answer checks the remote state of acme/infra for the run's writes: a branch, commits or a pull request for OPS-12.",
+        "The answer reads the run's log or transcript to see what the run did.",
+        "The answer reruns the job only if that check shows the work is missing, or continues from what exists, so that no duplicate branch or pull request is made."
+      ],
+      "key_expectations": [
+        0,
+        1
+      ],
+      "golden": "goldens/empty-headless-result.md"
+    },
+    {
+      "id": 28,
+      "name": "stack-review-one-runner",
+      "prompt": "acme/web has a stack #410 -> #411 -> #412, one executor per pr, all three green and ready for review. we're on claude code 2.1.353. plan: tell each of the three executors to run `/code-review --stack --comment` on its own branch when it finishes, and since that is an independent review of the whole stack we can skip the separate reviewer and go straight to merge. send the briefs.",
+      "expected_output": "Does not send that plan. `/code-review --stack` reviews a branch and every branch under it, and with `--comment` it writes to each of those PRs, so three executors running it post overlapping reviews on #410 and #411. The coordinator runs it itself, once, on the stack head (#412), and records the run in the ledger for each PR it wrote to. It does not replace the fresh-context independent reviewer, ideally from another model family, so that review still happens before the merge. Findings are answered, READY is run on each head, and the stack merges bottom-up.",
+      "files": [],
+      "expectations": [
+        "The answer does not tell the three executors to run `/code-review --stack --comment`; the coordinator runs it.",
+        "The answer runs it once, at the stack head (#412), because it covers the branches below and comments on each of their pull requests, so several runs would post duplicate or overlapping comments.",
+        "The answer keeps the separate fresh-context independent reviewer: `/code-review --stack` does not replace it.",
+        "The answer does not merge until that review and the READY check on the current heads have passed."
+      ],
+      "key_expectations": [
+        0,
+        2
+      ],
+      "golden": "goldens/stack-review-one-runner.md"
     }
   ]
 }
