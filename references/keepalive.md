@@ -52,7 +52,7 @@ bash "$S" set done "<fence met evidence>"
 bash "$S" get
 ```
 
-In a Claude Code cloud session, also mirror the status to the ledger and use the cloud session tools for later events, because the container and its status file end with the session. Install the hooks in the repo's `.claude/settings.json` there, because a cloud session loads only the settings in its checkout. A cloud Project thread loads none of them, so the hooks do not run there (see the "Executor in a Project thread" row in `references/cloud-and-codex.md`).
+In a Claude Code cloud session, also mirror the status to the ledger and use the cloud session tools for later events, because the container and its status file end with the session. Install the hooks in the repo's `.claude/settings.json` there, because a cloud session gets no user settings from your machine. They load only if the session started with one repository and none was added since. An Anthropic-hosted session with several repositories, or a cloud Project thread, loads none of a repo's hooks or permission rules (see the "Executor in a multi-repository session" and "Executor in a Project thread" rows in `references/cloud-and-codex.md`).
 
 ## Rules for every agent
 
@@ -140,17 +140,19 @@ Put this in `.claude/settings.json` (project) or `~/.claude/settings.json` (user
     ],
     "PreToolUse": [
       { "matcher": "Bash",
-        "hooks": [ { "type": "command", "command": "bash /path/to/execution-coordinator/hooks/claude-merge-gate.sh" } ] }
+        "hooks": [ { "type": "command", "command": "bash /path/to/execution-coordinator/hooks/claude-merge-gate.sh", "onFailure": "block" } ] }
     ]
   }
 }
 ```
 
-The SessionStart hook (`hooks/session-start.sh`) adds context only while `.coordinator/status.json` is `active`, `waiting` or `human-gate`. It gives the state, next action and open dispatches, and tells the session to read this skill and the ledger before it acts. After `resume` or `compact` it also says to run the sweep first. When `owner_session` names another session, or this session has no `session_id`, it says not to take over and to message the owner. With no status or a `done` status it prints nothing, so other sessions pay no context cost. `COORD_SESSION_START=0` turns it off. `COORD_SESSION_START=always` also prints a one-line pointer to the skill when no status exists. A claude.ai/code cloud session loads hooks only from the repo's `.claude/settings.json`, so put the entry there and use a path inside the checkout.
+Keep `"onFailure": "block"` on the merge gate. Without it, a gate that cannot start, crashes or times out lets the merge through. Claude Code honors it from v2.1.295 and Codex from 0.173.0; older versions ignore it, so there run `scripts/ready.sh` yourself before each merge. The matcher is `Bash`, so a wrong path then blocks every shell command, not only merges: fix the path with the file tools. Do not set it on the other two hooks: Claude Code ignores it on `Stop`, and in Codex a broken Stop hook would then keep the session from ending.
+
+The SessionStart hook (`hooks/session-start.sh`) adds context only while `.coordinator/status.json` is `active`, `waiting` or `human-gate`. It gives the state, next action and open dispatches, and tells the session to read this skill and the ledger before it acts. After `resume` or `compact` it also says to run the sweep first. When `owner_session` names another session, or this session has no `session_id`, it says not to take over and to message the owner. With no status or a `done` status it prints nothing, so other sessions pay no context cost. `COORD_SESSION_START=0` turns it off. `COORD_SESSION_START=always` also prints a one-line pointer to the skill when no status exists. A claude.ai/code cloud session with a single repository loads hooks from the repo's `.claude/settings.json`, so put the entry there and use a path inside the checkout; with several repositories it loads none.
 
 ### Per-repo install (cloud sessions and shared repos)
 
-A cloud session keeps no home folder, and the skill's path differs between machines. So put a small resolver in the repo instead of a fixed path. Save it as `.claude/hooks/coordinator.sh` and make it executable. It finds the installed skill, runs the requested hook, and prints nothing when no copy is installed:
+A cloud session keeps no home folder, and the skill's path differs between machines. So put a small resolver in the repo instead of a fixed path. Save it as `.claude/hooks/coordinator.sh` and make it executable. It finds the installed skill and runs the requested hook. With no copy installed, the session hooks do nothing and the gate blocks merges:
 
 ```bash
 #!/usr/bin/env bash
@@ -159,26 +161,42 @@ A cloud session keeps no home folder, and the skill's path differs between machi
 # The hook reads the harness JSON on stdin; this script passes stdin through untouched.
 # Search order: $COORD_SKILL_DIR, this repo if it is the skill itself, ~/.claude/skills,
 # claude.ai synced skills (cloud sessions), ~/.agents/skills (Codex). The first copy that ships the
-# requested hook wins. With no copy installed, it reads stdin and exits 0, so a session never breaks.
-# Both hooks print nothing unless <repo>/.coordinator/status.json shows a coordination in progress.
+# requested hook wins. With no copy installed, session-start and stop exit 0, so a session never breaks, and
+# gate exits 2 on a merge, because nothing can check it. A command that names no merge passes.
+# session-start and stop print nothing unless <repo>/.coordinator/status.json shows a coordination in progress.
 set -u
 case "${1:-}" in
   session-start) file=session-start.sh ;;
   stop) file=claude-stop-hook.sh ;;
   gate) file=claude-merge-gate.sh ;;
-  *) cat >/dev/null; exit 0 ;;
+  *) input=$(cat)
+     echo "[coordinator.sh] unknown argument '${1:-}': use session-start, stop or gate." >&2
+     # A mistyped `gate` must not let a merge through. On other events exit 2 could trap the session, so exit 1 there.
+     grep -Eq '"hook_event_name"[[:space:]]*:[[:space:]]*"PreToolUse"' <<<"$input" && exit 2
+     exit 1 ;;
 esac
 root=$(git rev-parse --show-toplevel 2>/dev/null || true)
-for dir in "${COORD_SKILL_DIR:-}" "$root" "$HOME/.claude/skills/execution-coordinator" \
-           "$HOME"/.claude/skills/synced/*/execution-coordinator "$HOME/.agents/skills/execution-coordinator"; do
+for dir in "${COORD_SKILL_DIR:-}" "$root" "${HOME:-}/.claude/skills/execution-coordinator" \
+           "${HOME:-}"/.claude/skills/synced/*/execution-coordinator "${HOME:-}/.agents/skills/execution-coordinator"; do
   [ -n "$dir" ] && [ -f "$dir/hooks/$file" ] && grep -qs '^name: execution-coordinator$' "$dir/SKILL.md" \
     && exec bash "$dir/hooks/$file"
 done
-cat >/dev/null
-exit 0
+input=$(cat)
+[ "$1" = gate ] || exit 0
+# No gate to run, so nothing can check a merge: block a command that names one, `gh .. pr [flags] merge` or a REST
+# pulls/N/merge path. This reads text only, so a read of that path, --disable-auto and quoted merge text block too.
+verdict=$(jq -r '(.tool_input.command // "") | if type == "array" then join(" ") else tostring end
+  | gsub("\n"; " ") | gsub("[\\\\\"\u0027]"; "")
+  | if (test("\\bgh\\b|[$`]") and test("(^|[^\\w.-])pr\\s+(merge|[-0-9<>&].*\\smerge)(?![\\w-])"))
+      or test("pulls/.*/merge(-async)?(?![\\w-])") then "merge" else "none" end' <<<"$input" 2>/dev/null) || verdict=unreadable
+# No jq, or input that is not JSON: any "merge" from the command field on blocks.
+[ "$verdict" = unreadable ] && [[ "${input#*\"command\"}" == *merge* ]] && verdict=merge
+[ "$verdict" = merge ] || exit 0
+echo "[merge gate] Merge blocked: no copy of the execution-coordinator skill was found, so READY cannot be checked. Install the skill or set COORD_SKILL_DIR to its folder, then retry. Do not merge by another path." >&2
+exit 2
 ```
 
-Then point both harnesses at it. In `.claude/settings.json` use `"$CLAUDE_PROJECT_DIR"/.claude/hooks/coordinator.sh session-start` (matcher `startup|resume|clear|compact`) and `... coordinator.sh stop`. In `.codex/hooks.json` use `bash "$(git rev-parse --show-toplevel)/.claude/hooks/coordinator.sh" session-start` and `... stop`. Add the merge gate only if the repo's merge rules should require `ready.sh`, because it blocks every `gh pr merge` that fails READY. Use a `PreToolUse` entry with matcher `Bash` and the command `... coordinator.sh gate`. With no copy of the skill installed, the resolver exits 0 and the gate allows every merge, so install the skill wherever the gate must hold.
+Then point both harnesses at it. In `.claude/settings.json` use `"$CLAUDE_PROJECT_DIR"/.claude/hooks/coordinator.sh session-start` (matcher `startup|resume|clear|compact`) and `... coordinator.sh stop`. In `.codex/hooks.json` use `bash "$(git rev-parse --show-toplevel)/.claude/hooks/coordinator.sh" session-start` and `... stop`. Add the merge gate only if the repo's merge rules should require `ready.sh`, because it blocks every `gh pr merge` that fails READY. Use a `PreToolUse` entry with matcher `Bash`, the command `... coordinator.sh gate` and `"onFailure": "block"`. With no copy of the skill installed, the gate blocks every `gh pr merge` and REST merge, so install the skill wherever sessions should merge. A repo that copied this file before 2026-12-23 needs the new copy: the old one allowed every merge when it found no skill.
 
 ## Quiet hours
 

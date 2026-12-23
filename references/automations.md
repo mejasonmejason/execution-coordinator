@@ -63,7 +63,7 @@ The kit needs only GitHub (backlog, ledger, PRs) and Gmail (reports to the owner
 - A claim that unlocks a write (READY, a verified finding, a proposal) passes a verifier node with fresh context that defaults to refuted. A timeout is `unverified`, which blocks the write but is not a failure.
 - A loop inside a graph has an exit: a count, a budget or two dry rounds.
 - End with a completeness critic, and `log()` anything a cap dropped.
-- Pass dates and state in through `args` (`Date.now()` throws in a script), and keep durable state in the ledger or the repo, because a workflow resumes only inside its own session.
+- Pass dates and state in through `args` (`Date.now()` throws in a script), and keep durable state in the ledger or the repo, because a workflow resumes only inside its own session (since Claude Code 2.1.353 it can continue there by itself after a cloud or Remote Control restart, so check for a continuing run before you start another).
 - Run a graph from the skill's own copy: `Workflow({scriptPath: "<skill dir>/workflows/<name>.js", args})`. Find the skill dir the way `.claude/hooks/coordinator.sh` does.
 
 ## Prompt templates
