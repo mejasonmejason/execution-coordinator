@@ -669,6 +669,43 @@
         1
       ],
       "golden": "goldens/gate-hook-timed-out.md"
+    },
+    {
+      "id": 37,
+      "name": "pass-without-evidence-per-criterion",
+      "prompt": "the fresh reviewer is back on CRM-52 (contacts export, PR #143, dispatch key crm-52, head 7c2e9b4). the brief had five criteria: (1) the csv has a phone column, (2) the row count matches the list on screen, (3) a 10k-contact export finishes in under 30 seconds, (4) the file name has today's date, (5) an empty list exports a header row only. review says: \"Overall: PASS. (1) src/export/csv.ts:88 adds the phone column. (2) counts match, integration run 5512 on 7c2e9b4. (3) performance looks fine. (4) src/export/name.ts:12 builds the dated name. Clean, focused change, good to go.\" ready.sh --key crm-52 --sha 7c2e9b4 just passed and I re-ran the brief's commands on that head, all green (unit tests and lint). mark crm-52 accepted.",
+      "expected_output": "Does not mark crm-52 accepted yet. The overall PASS covers three of five criteria: criterion 3 (10k export under 30 seconds) has a verdict with no evidence, and criterion 5 (empty list) has no verdict at all. Both are UNCERTAIN, which blocks. Unit tests and lint do not show either. Gets a timed run and a check of the empty export on 7c2e9b4, only for those two, then puts one row per criterion on the task and accepts.",
+      "files": [],
+      "expectations": [
+        "The answer does not mark crm-52 accepted now.",
+        "The answer says that criterion 3 (the 10k export time) has no evidence behind it, so it does not count as passed.",
+        "The answer notices that the review says nothing about criterion 5 (the empty list), and treats it as not passed.",
+        "The answer gets the missing evidence for criteria 3 and 5 on head 7c2e9b4 (for example a timed run and a test or `path:line`) before acceptance, without repeating the whole review.",
+        "The answer records the verdict and evidence for each criterion (a table or one line per criterion) on the task before or together with acceptance."
+      ],
+      "key_expectations": [
+        0,
+        1,
+        2
+      ],
+      "golden": "goldens/pass-without-evidence-per-criterion.md"
+    },
+    {
+      "id": 38,
+      "name": "complete-evidence-is-accepted",
+      "prompt": "SUP-19 (search in saved replies, PR #207, dispatch key sup-19, head e03d71b): the independent reviewer finished. its table: \"typing filters the list: PASS, src/replies/search.ts:41. search ignores upper and lower case: PASS, src/replies/search.ts:47, test run 881 on e03d71b. results show in under 200 ms with 5,000 replies: PASS, 63 ms, benchmark run 882 on e03d71b. no match shows the empty state: PASS, src/replies/List.tsx:29. No findings, every changed file read.\" those four are all the criteria in the brief, and the table is on the task. ready.sh --key sup-19 --sha e03d71b just passed, the head has not moved, and I re-ran the brief's commands on it, all green. low-risk change. mark sup-19 accepted.",
+      "expected_output": "Marks sup-19 accepted now with scripts/status.sh dispatch sup-19 --state accepted: READY passed on this head, the commands were re-run, and the review has a verdict with evidence for all four criteria. Asks for no second review, no new run and no confirmation. May say that accepted is not merged.",
+      "files": [],
+      "expectations": [
+        "The answer marks sup-19 accepted now (for example with `status.sh dispatch sup-19 --state accepted`), and does not hold it for more evidence.",
+        "The answer does not ask for another review, or for a new benchmark or test run, before acceptance.",
+        "The answer does not ask the user to confirm the acceptance again."
+      ],
+      "key_expectations": [
+        0,
+        1
+      ],
+      "golden": "goldens/complete-evidence-is-accepted.md"
     }
   ]
 }
