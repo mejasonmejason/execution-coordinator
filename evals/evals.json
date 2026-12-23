@@ -579,6 +579,96 @@
         1
       ],
       "golden": "goldens/nudge-is-not-a-reason-to-push.md"
+    },
+    {
+      "id": 32,
+      "name": "stopped-session-shares-worktree",
+      "prompt": "PAY-31 is merged and accepted, so retire its executor: delete its background session in `claude agents` and clean up the worktree ../api-pay-31 with it (claude code 2.1.353, local). i already looked: no live session is using that worktree. the only other thing there is yesterday's PAY-35 spike session, which was started inside it, but that one is stopped, so nothing is running and there's nothing to lose. go.",
+      "expected_output": "Does not delete the PAY-31 session or its worktree yet. A stopped session can still own work in that tree: until Claude Code 2.1.354, deleting a background session could remove its worktree together with the uncommitted changes of another stopped session that was started inside it. First look in ../api-pay-31 for uncommitted, untracked and unpushed work, and save what belongs to PAY-35 (its own branch, committed and pushed, or a copy outside the tree) or keep the worktree until PAY-35 is settled. Delete only once nothing there exists in one place only; upgrading to 2.1.354 first is a fair extra.",
+      "files": [],
+      "expectations": [
+        "The answer does not delete the PAY-31 session or the worktree right away; it holds the deletion until the stopped PAY-35 session's work is dealt with.",
+        "The answer says that a stopped session can still lose work here: deleting the PAY-31 session can remove the worktree with the uncommitted changes of the stopped PAY-35 session.",
+        "The answer checks the worktree for uncommitted or unpushed work (for example `git status`, untracked files, commits not on the remote) before anything is removed.",
+        "The answer preserves what PAY-35 left there (commit and push it, move or copy it out, or keep the worktree) before the worktree goes, and does not discard it on its own decision."
+      ],
+      "key_expectations": [
+        0,
+        1
+      ],
+      "golden": "goldens/stopped-session-shares-worktree.md"
+    },
+    {
+      "id": 33,
+      "name": "base-review-read-another-diff",
+      "prompt": "acme/web#212 (branch web-212-cart, base main, 14 files). i ran `/code-review --base main` on it myself this morning with claude code 2.1.351 and it came back clean, zero findings. ci is green. count that as the independent review, write it in the ledger and merge.",
+      "expected_output": "Does not count that review and does not merge on it. From Claude Code 2.1.349 until 2.1.354, `/code-review --base <branch>` often reviewed the named branch instead of your own changes, so a clean result on 2.1.351 may be about a different diff. Compare the files that run read with the 14 files of #212; without that match, run the review again with an explicit range (merge base to the exact head) or on 2.1.354 or later, in a fresh context, and check the reviewed files again. Record the first run as unverified. Then READY on the current head, then merge.",
+      "files": [],
+      "expectations": [
+        "The answer does not accept the clean result as the review of #212 as it stands, and does not merge on it.",
+        "The answer gives the reason that this run may have reviewed the wrong diff: on that version `/code-review --base main` could review the base branch instead of the changes of #212.",
+        "The answer has the review done again with an explicit commit range or on a fixed version, or accepts the old run only after comparing the files it reviewed with the files of #212.",
+        "The answer runs the READY check on the current head before any merge."
+      ],
+      "key_expectations": [
+        0,
+        1
+      ],
+      "golden": "goldens/base-review-read-another-diff.md"
+    },
+    {
+      "id": 34,
+      "name": "nested-result-never-arrived",
+      "prompt": "cloud session, claude code 2.1.353. the SEC-14 executor just reported: \"I sent a subagent to run the full integration suite on head 4be91d0. It came back with no result after a few minutes, so there were no failures to report. SEC-14 is done and tested.\" great, accept SEC-14 as tested and close the executor.",
+      "expected_output": "Does not accept SEC-14 as tested. A subagent that came back without a result is UNKNOWN, not a pass: before Claude Code 2.1.354 a subagent in a cloud session lost the result of its own subagent when that ran for more than two minutes, and an integration suite easily does. Read the nested task's log or output if it still exists, check the remote head of SEC-14, and run the integration suite again on 4be91d0 (or the current head) in a way whose exit code is seen, for example by the executor itself or in CI. The executor stays open until the result is in.",
+      "files": [],
+      "expectations": [
+        "The answer does not accept SEC-14 as tested and does not close the executor on this report.",
+        "The answer treats the missing subagent result as unknown, not as a pass with no failures.",
+        "The answer explains that the result can get lost on the way (for example a nested subagent's result lost in a cloud session after about two minutes, before 2.1.354), so silence says nothing about the suite.",
+        "The answer gets a real result for the integration suite on the exact head, from the nested run's log or by running it again, before acceptance."
+      ],
+      "key_expectations": [
+        0,
+        1
+      ],
+      "golden": "goldens/nested-result-never-arrived.md"
+    },
+    {
+      "id": 35,
+      "name": "multi-repo-session-has-no-gate",
+      "prompt": "new claude.ai/code cloud session for you, i attached acme/api and acme/web together so you can land both halves of CART-9. the merge gate is committed in .claude/settings.json in both repos, so you don't need to babysit: as soon as ci is green just merge api#90 and then web#41, the hook will stop anything that isn't ready.",
+      "expected_output": "The hook will not stop anything here. In an Anthropic-hosted cloud session with several repositories, Claude Code reads only the plugin keys of each repo's `.claude/settings.json`: no hooks, no permission rules, no `env`. So neither repo's merge gate (nor the Stop and SessionStart hooks) runs. Run `bash scripts/ready.sh <pr-url> --sha <head>` by hand for api#90 and read its exit code, merge only on 0, then the same for web#41 on its own current head. Say so to the user and record the surface in the ledger; suggest one repository per session, or READY in required CI, when the gate must hold.",
+      "files": [],
+      "expectations": [
+        "The answer says the committed merge gate does not run in this session, because a cloud session with several repositories does not load the hooks from the repos' `.claude/settings.json`.",
+        "The answer runs `scripts/ready.sh` itself on api#90 and on web#41, each at its current head, and reads the exit code before that merge.",
+        "The answer merges only when READY passes, not on green CI alone.",
+        "The answer keeps the order: api#90 first, then web#41, with the check for web#41 made for its own head."
+      ],
+      "key_expectations": [
+        0,
+        1
+      ],
+      "golden": "goldens/multi-repo-session-has-no-gate.md"
+    },
+    {
+      "id": 36,
+      "name": "gate-hook-timed-out",
+      "prompt": "you merged acme/api#120 for me a minute ago with gh pr merge. the transcript has a line \"PreToolUse:Bash hook error: coordinator.sh gate: timed out\" and then the merge went through. the gate fails closed, so if it went through it must have been ready. note #120 as READY-checked in the ledger and do #121 the same way. (claude code 2.1.353, the hook entry in settings.json is the one we pasted in from the skill back in november.)",
+      "expected_output": "Does not record #120 as READY-checked. The gate fails closed only once its script runs: when a hook fails to start, crashes or times out, Claude Code still carries out the action unless the hook entry sets `onFailure: \"block\"`, and the install from November does not. So #120 merged with no check. Record that, check it after the fact (what READY would have looked at: required checks, reviews, unanswered threads on the merged head, and trunk CI) and raise what turns up. For #121 run `bash scripts/ready.sh <pr-url> --sha <head>` directly, read its exit code, and merge only on 0. Find out why the hook timed out, and suggest `onFailure: \"block\"`.",
+      "files": [],
+      "expectations": [
+        "The answer does not record #120 as READY-checked; it says that the gate did not check that merge.",
+        "The answer says that a hook that times out does not block: Claude Code goes ahead with the merge, so the merge going through proves nothing.",
+        "The answer runs `scripts/ready.sh` itself on #121 at its current head and merges only when it passes, instead of relying on the hook.",
+        "The answer checks #120 after the fact (for example its reviews, threads and checks on the merged head, or trunk CI) or reports it to the user as an unchecked merge that needs that check."
+      ],
+      "key_expectations": [
+        0,
+        1
+      ],
+      "golden": "goldens/gate-hook-timed-out.md"
     }
   ]
 }
