@@ -119,6 +119,7 @@ The acceptance criteria and the risk floor are in SKILL.md. This is how the revi
 
 - Reviewers work on the target repo without write tools, because a reviewer that can edit stops being independent.
 - They verify each citation at the reviewed head with nearby quotes, and cover every file in the diff.
+- The reviewer returns one row per acceptance criterion: criterion, verdict (PASS, FAIL or UNCERTAIN), evidence (`path:line` or a run on the reviewed head). A missing row or an empty evidence cell is UNCERTAIN, whatever the overall verdict says, because an overall PASS hides the criterion nobody checked. Get only the missing evidence; do not repeat the whole review. Copy the complete table to the task before you mark the dispatch `accepted`.
 - Drop findings nobody can verify. Re-review files no reviewer covered.
 - Verify that the child commits are on the branch, that the head descends from the dispatch base, and that the worktree is clean.
 - For registries, routes, schemas, proto, flags, DI wiring or generated code, check every required sibling before READY, because a missing sibling breaks at runtime, not in review.
