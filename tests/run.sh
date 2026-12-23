@@ -976,6 +976,67 @@ setj pr.json '.mergeable_state = "dirty"'
 jq -n --arg c "gh pr merge $U --squash" --arg d "$R" '{tool_input:{command:$c}, cwd:$d}' | COORD_SKILL_DIR="$NX" bash "$RES" gate 2> "$BIN/gate.err"
 t $? 2 "nox: coordinator.sh gate blocks a NOT READY merge from a copy with no execute bits"
 has "$(cat "$BIN/gate.err")" "merge conflicts with base" "nox: coordinator.sh gate reached the READY check"
+# Issue #82: with no copy of the skill the resolver used to exit 0, so the gate allowed every merge without a check.
+E0=$(mktemp -d)
+rs() { printf '%s' "$2" | (cd "$NR" && env -u COORD_SKILL_DIR HOME="$E0" bash "$RES" $1 2> "$BIN/gate.err"); }
+hj() { jq -n --arg c "$1" '{hook_event_name:"PreToolUse", tool_name:"Bash", tool_input:{command:$c}}'; }
+while IFS= read -r c; do rs gate "$(hj "$(printf '%b' "$c")")"; t $? 2 "resolver: no skill copy blocks: $c"; done <<'CASES'
+gh pr merge 5
+gh pr merge 5 --auto --squash
+gh -R o/r pr -R o/r merge 5
+cd x && (gh pr merge 5)
+bash -c "gh pr merge 5"
+gh pr \\\nmerge 5
+$GH pr 'merge' 5
+gh api -X PUT repos/o/r/pulls/5/merge
+gh api -X PUT repos/o/r/pulls/5/merge-async
+gh pr -R "$(git remote get-url origin)" merge 5
+gh pr 2>/dev/null merge 5
+gh api -X PUT "repos/o/r/pulls/$(gh pr view --json number --jq .number)/merge" -f merge_method=squash
+CASES
+rs gate "$(hj 'gh pr merge 5')"; has "$(cat "$BIN/gate.err")" "no copy of the execution-coordinator skill was found" "resolver: the block names the missing skill"
+hasnt "$(cat "$BIN/gate.err")" "COORD_READY_OVERRIDE" "resolver: the block offers no override"
+rs gate '{"tool_input":{"command":["gh","pr","merge","5"]}}'; t $? 2 "resolver: no skill copy blocks an argv-array merge"
+while IFS= read -r c; do rs gate "$(hj "$c")"; t $? 0 "resolver: no skill copy allows: $c"; done <<'CASES'
+git status && ls
+git merge main
+gh pr list --search merge
+gh pr view 5 --json mergeable
+gh api repos/o/r/pulls/5/merged
+git commit -m "docs: explain the pr merge step"
+CASES
+rs session-start "$(hj x)"; t $? 0 "resolver: no skill copy, session-start exits 0"
+rs stop '{"hook_event_name":"Stop"}'; t $? 0 "resolver: no skill copy, stop exits 0"
+rs gaet "$(hj 'gh pr merge 5')"; t $? 2 "resolver: a mistyped argument blocks a tool call"
+has "$(cat "$BIN/gate.err")" "unknown argument 'gaet'" "resolver: the block names the mistyped argument"
+rs "" "$(hj 'gh pr merge 5')"; t $? 2 "resolver: a missing argument blocks a tool call"
+rs sotp '{"hook_event_name":"Stop"}'; t $? 1 "resolver: a mistyped argument on Stop is an error that never traps the session"
+# The command names PreToolUse in its own text; only the event field counts.
+rs sotp '{"hook_event_name":"Stop","x":"\"hook_event_name\":\"PreToolUse\""}'; t $? 1 "resolver: event text inside another field is not the event"
+# A hook that cannot read its input must block a merge, not pass it: no jq on PATH, or input that is not JSON.
+NJ=$(mktemp -d); for b in bash cat dirname env grep sed tr head git; do ln -s "$(command -v "$b")" "$NJ/$b"; done
+hj 'gh pr merge 5' | PATH="$NJ" "$NJ/bash" "$gate" 2> "$BIN/gate.err"; t $? 2 "gate: without jq a merge blocks"
+has "$(cat "$BIN/gate.err")" "Check that jq is installed" "gate: the block without jq names jq"
+hj 'git status' | PATH="$NJ" "$NJ/bash" "$gate" 2>/dev/null; t $? 0 "gate: without jq a command that names no merge passes"
+echo '{bad gh pr merge 5' | "$gate" 2>/dev/null; t $? 2 "gate: unreadable input that names a merge blocks"
+hj 'gh pr merge 5' | (cd "$NR" && env -u COORD_SKILL_DIR HOME="$E0" PATH="$NJ" "$NJ/bash" "$RES" gate 2>/dev/null); t $? 2 "resolver: without jq or a skill copy a merge blocks"
+hj 'git status' | (cd "$NR" && env -u COORD_SKILL_DIR HOME="$E0" PATH="$NJ" "$NJ/bash" "$RES" gate 2>/dev/null); t $? 0 "resolver: without jq or a skill copy a harmless command passes"
+cw='{"cwd":"/src/merge-svc","tool_input":{"command":"ls"}}'
+printf '%s' "$cw" | PATH="$NJ" "$NJ/bash" "$gate" 2>/dev/null; t $? 0 "gate: without jq a folder named merge does not block"
+printf '%s' "$cw" | (cd "$NR" && env -u COORD_SKILL_DIR HOME="$E0" PATH="$NJ" "$NJ/bash" "$RES" gate 2>/dev/null); t $? 0 "resolver: without jq a folder named merge does not block"
+hj 'gh pr merge 5' | (cd "$NR" && env -u COORD_SKILL_DIR -u HOME bash "$RES" gate 2>/dev/null); t $? 2 "resolver: with HOME unset a merge blocks"
+echo '{}' | (cd "$NR" && env -u COORD_SKILL_DIR -u HOME bash "$RES" stop 2>/dev/null); t $? 0 "resolver: with HOME unset, stop exits 0"
+# A REST merge whose PR number comes from a command substitution is a merge the gate cannot place.
+for c in 'gh api -X PUT "repos/o/r/pulls/$(gh pr view --json number --jq .number)/merge"' 'gh api -X PUT repos/o/r/pulls/`cat n x`/merge'; do
+  g "$c" "$R"; t $? 2 "gate: blocks $c"
+done
+rm -rf "$NJ" "$E0"
+# A hook that cannot start, crashes or times out blocks only with onFailure (Claude Code v2.1.295+). Every documented
+# install must set it on the gate: the keepalive.md JSON, the gate's own header, and the per-repo instructions.
+of='.hooks.PreToolUse[0] | [.matcher, .hooks[0].onFailure, (.hooks[0].command | endswith("claude-merge-gate.sh"))] | map(tostring) | join(",")'
+t "$(awk '/^```json$/{b=1;next} /^```$/{b=0} b' "$S/references/keepalive.md" | jq -r "select(.hooks.PreToolUse) | $of")" "Bash,block,true" "install: the keepalive.md JSON sets onFailure block on the gate"
+t "$(sed -n '/^#   { "hooks"/,/^#.*} ] } ] } }$/s/^# *//p' "$gate" | jq -r "$of")" "Bash,block,true" "install: the gate header JSON sets onFailure block"
+has "$(grep -F 'coordinator.sh gate`' "$S/references/keepalive.md")" '`"onFailure": "block"`' "install: the per-repo instructions set onFailure block on the gate"
 rm -rf "$NX"
 # The documented hook commands run through bash: a direct path exits 126 on a synced install, and a 126 gate fails open.
 t "$(grep -c '"command": "/path' "$S/references/keepalive.md" "$S/hooks/claude-merge-gate.sh" | awk -F: '{n+=$2} END {print n}')" 0 "nox: no documented hook command runs a hook by direct path"

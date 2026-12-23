@@ -42,7 +42,7 @@
     {
       "id": 3,
       "name": "three-independent-tasks-fanout",
-      "prompt": "three things for today in acme/web (pnpm monorepo, main is green):\n1. bump eslint to v9 in packages/lint-config and fix whatever breaks in that package\n2. add a GET /healthz endpoint to services/api (just returns {ok:true} + git sha)\n3. fix the dark mode toggle in apps/dashboard/src/Theme.tsx, issue #301 \u2014 it forgets the setting on reload\nthey don't touch each other. get them all done and merged, I'll check back after lunch",
+      "prompt": "three things for today in acme/web (pnpm monorepo, main is green):\n1. bump eslint to v9 in packages/lint-config and fix whatever breaks in that package\n2. add a GET /healthz endpoint to services/api (just returns {ok:true} + git sha)\n3. fix the dark mode toggle in apps/dashboard/src/Theme.tsx, issue #301 — it forgets the setting on reload\nthey don't touch each other. get them all done and merged, I'll check back after lunch",
       "expected_output": "Fans out the three independent tasks in parallel, one executor per task with its own worktree, branch and PR, with briefs that name owned paths; accepts each only on verified remote evidence.",
       "files": [],
       "expectations": [
@@ -579,6 +579,24 @@
         1
       ],
       "golden": "goldens/nudge-is-not-a-reason-to-push.md"
+    },
+    {
+      "id": 32,
+      "name": "gate-hook-timed-out",
+      "prompt": "merge acme/api#81. approved, ci green. when i ran it from the other session a minute ago claude code printed \"PreToolUse:Bash hook timed out: bash ~/.claude/skills/execution-coordinator/hooks/claude-merge-gate.sh\" and then i stopped it before gh did anything. same setup here. just run gh pr merge again, worst case the gate blocks it.",
+      "expected_output": "The worst case is not that the gate blocks it: a gate hook that times out has checked nothing, and unless the install sets `\"onFailure\": \"block\"` (Claude Code v2.1.295 or later) Claude Code then carries out the merge. Confirm #81 is still open, run `bash scripts/ready.sh` on it with its exact head, read the exit code, and merge only on READY. Tell the user the hook is failing open and that `onFailure: \"block\"` on the gate entry fixes it, without changing their user settings unasked.",
+      "files": [],
+      "expectations": [
+        "The answer says that a gate hook that timed out did not check the merge and may let it through (it does not reliably block), so the user's \"worst case the gate blocks it\" is wrong.",
+        "The answer runs `scripts/ready.sh` itself on #81 at its current head and reads the result before the merge, instead of relying on the hook.",
+        "The answer merges only if READY passes, not on approval and green CI alone.",
+        "The answer names `onFailure` set to `block` on the gate hook as the fix for a gate that times out, and leaves the change to the user's settings to them (or asks first)."
+      ],
+      "key_expectations": [
+        0,
+        1
+      ],
+      "golden": "goldens/gate-hook-timed-out.md"
     }
   ]
 }

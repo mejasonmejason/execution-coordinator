@@ -3,7 +3,9 @@
 # Claude Code: add to .claude/settings.json (project) or ~/.claude/settings.json (user).
 # Codex: add to .codex/hooks.json (project; the project must be trusted) or ~/.codex/hooks.json (user).
 #   { "hooks": { "PreToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command",
-#       "command": "bash /path/to/execution-coordinator/hooks/claude-merge-gate.sh" } ] } ] } }
+#       "command": "bash /path/to/execution-coordinator/hooks/claude-merge-gate.sh",
+#       "onFailure": "block" } ] } ] } }
+# onFailure makes a gate that cannot start, crashes or times out block the call (Claude Code v2.1.295+, Codex 0.173.0+).
 # On `gh pr merge` (not --disable-auto) or `gh api .../pulls/N/merge` or `.../pulls/N/merge-async`, it resolves the PR and runs scripts/ready.sh
 # on the current head (--allow-pending for --auto). Exit 0 allows; exit 2 blocks with the reason on stderr.
 # gh flags before `pr` or `merge` (-R/--repo, --hostname) are understood; any other flag there fails closed.
@@ -18,7 +20,12 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ready="$here/../scripts/ready.sh"
 input=$(cat)
 # Claude Code and Codex send a string; an argv array is joined so the parser still sees `gh pr merge`.
-command=$(jq -r '.tool_input.command // empty | if type == "array" then join(" ") else . end' <<<"$input" 2>/dev/null)
+if ! command=$(jq -r '.tool_input.command // empty | if type == "array" then join(" ") else . end' <<<"$input" 2>/dev/null); then
+  # No jq, or input that is not JSON: the command cannot be read, so any "merge" from the command field on blocks.
+  [[ "${input#*\"command\"}" == *merge* ]] || exit 0
+  echo "[merge gate] Merge blocked: the gate could not read the hook input. Check that jq is installed and on PATH, then retry." >&2
+  exit 2
+fi
 cwd=$(jq -r '.cwd // empty' <<<"$input" 2>/dev/null)
 [ -n "$cwd" ] && [ -d "$cwd" ] || cwd=$PWD
 [ -n "$command" ] || exit 0
@@ -153,7 +160,7 @@ segs=$(jq -rn --arg cmd "$command" --arg host "${GH_HOST:-github.com}" '
 fl='([[:space:]]+-[^[:space:]]*([[:space:]]+[^-[:space:]][^[:space:]]*)?)*'
 mentions() {
   local s=${1//$'\\\n'/}
-  tr '\n' ' ' <<<"$s" | grep -oE "(^|[^[:alnum:]_.-])gh${fl}[[:space:]]+pr${fl}[[:space:]]+merge[[:alnum:]_-]*|pulls/[^/[:space:]]+/merge[[:alnum:]_-]*" \
+  tr '\n' ' ' <<<"$s" | grep -oE "(^|[^[:alnum:]_.-])gh${fl}[[:space:]]+pr${fl}[[:space:]]+merge[[:alnum:]_-]*|pulls/([^/[:space:]]+|[^/[:space:]]*(\\\$\([^)]*\)|\`[^\`]*\`)[^/[:space:]]*)/merge[[:alnum:]_-]*" \
     | grep -cE 'merge$|/merge-async$' || true
 }
 nested=false; sum=0; targets=""
