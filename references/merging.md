@@ -42,7 +42,7 @@ It warns on failing non-required checks, deleted tests, changed CI, test or lint
 
 ## The merge gate and overrides
 
-`hooks/claude-merge-gate.sh` is a PreToolUse hook for Claude Code and Codex. On `gh pr merge` or a REST merge, it runs `scripts/ready.sh` on the current head and fails closed. `--auto` permits pending checks. Other harnesses run `scripts/ready.sh` themselves before merging.
+`hooks/claude-merge-gate.sh` is a PreToolUse hook for Claude Code and Codex. On `gh pr merge` or a REST merge, it runs `scripts/ready.sh` on the current head and fails closed once it runs. When you cannot show that the gate ran, run `scripts/ready.sh` yourself and read its exit code (see below). `--auto` permits pending checks. Other harnesses run `scripts/ready.sh` themselves before merging.
 
 The gate checks a merge only when the merge is its own top-level command, optionally after variable assignments or `env`. It blocks nested forms (`$(...)`, backticks, subshells, `bash -c`, `eval`, `xargs`), `command`/`time`/`sudo` prefixes and merge text inside the arguments of another command, and no override applies to them.
 
