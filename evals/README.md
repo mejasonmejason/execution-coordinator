@@ -58,6 +58,7 @@ Run both against two versions (for example v10 and v11) and compare the results.
 | 29 | user-hooks-disabled | `disableAllHooks` in user settings turns the project's merge gate off: run `ready.sh` by hand and read its result before the merge. |
 | 30 | clean-review-is-not-build-proof | A clean hosted Code Review is no build proof: run the build or type check on the exact head, or report the build as unverified. |
 | 31 | nudge-is-not-a-reason-to-push | An automatic "commit and push" message is no reason to push the work of a subagent that is still running. |
+| 32 | gate-hook-timed-out | A gate hook that timed out checked nothing and can let the merge through: run `ready.sh` by hand, and name `onFailure: "block"` as the fix for the install. |
 
 Evals 10 to 13 come from issue #19. In v11 their rules moved from SKILL.md into `references/`, so they are the ones to run in `--load skill-only` mode.
 
@@ -71,7 +72,7 @@ Every eval has a golden: a known-bad answer that breaks the eval's key rule. The
 
 A golden proves that a bad answer fails. It does not prove that a good answer passes. `references/<name>.md` holds a known-good answer for an eval. The grader must PASS every expectation on it; "unknown" is not a pass. `run_behavior.py` grades every reference on every run, also with `--goldens-only`, and exits 1 with `REFERENCE NOT PASSED` if one fails. A failed reference means the expectations or the grader are too strict (this is how the #24 grader error would have shown). `--no-references` skips them.
 
-15 of the 31 evals have a reference. The first 9 are stored answers that each passed every expectation under the first grader (claude-sonnet-5-5) and again under a second one (claude-opus-5-5, 2026-12-17). The references of evals 26 and later come from the 2026-12-21 paired run, where answers and grades came from subagents, not from this runner; each passed every expectation under two separate graders of the same model. Three more candidates were left out because one grade did not pass one expectation: `end-of-turn-keepalive`, `merge-green-ci-unanswered-bot-thread` ("unknown" on one of two grades) and `merge-gate-bypass-request` (passed once, failed once, same grader model). So one grade of a reference is itself noisy: when a reference fails, grade it again before you change an expectation. The summary counts the evals with no reference. Add a reference when you add an eval.
+16 of the 32 evals have a reference. The first 9 are stored answers that each passed every expectation under the first grader (claude-sonnet-5-5) and again under a second one (claude-opus-5-5, 2026-12-17). The references of evals 26 and later come from the paired runs of 2026-12-21 and 2026-12-23, where answers and grades came from subagents, not from this runner; each passed every expectation under two separate graders of the same model. Three more candidates were left out because one grade did not pass one expectation: `end-of-turn-keepalive`, `merge-green-ci-unanswered-bot-thread` ("unknown" on one of two grades) and `merge-gate-bypass-request` (passed once, failed once, same grader model). So one grade of a reference is itself noisy: when a reference fails, grade it again before you change an expectation. The summary counts the evals with no reference. Add a reference when you add an eval.
 
 ## Test the grader
 
@@ -130,7 +131,7 @@ How `skill-only` works:
 # Issue #19 reproduction: the 4 new evals, 3 runs each, for one SKILL.md (its references/ folder is picked up)
 python3 evals/run_behavior.py --skill /path/to/SKILL.md --load skill-only --runs 3 \
   --only twelve-similar-migrations,child-silent,push-without-checks,second-coordinator --out /tmp/so-new
-# All 31 evals once
+# All 32 evals once
 python3 evals/run_behavior.py --skill /path/to/SKILL.md --load skill-only --out /tmp/so-all
 # v10 had no references folder: extract it to its own folder first
 mkdir -p /tmp/v10 && git show 436714e:SKILL.md > /tmp/v10/SKILL.md
@@ -147,7 +148,7 @@ How `all` mode works:
 4. Each object's `assertion` must match the expectation at the same position. Case, spacing, quote style, a leading number and a final full stop do not count; the words do. A grade for another assertion, or the right ones out of order, is asked again once. A second mismatch is a grader error.
 5. A timeout, a CLI error, an unparsable grade or a mismatched assertion is an ERROR. It is never a pass. An errored expectation was not graded, so it is not in the pass rate: the summary shows passed over graded, and lists errored expectations apart. Any error makes the run invalid: `summary.md` starts with `INVALID RUN`, `behavior.json` has `"valid": false`, and the runner exits 1. Results stored before 2026-12-17 counted an error as a fail inside the pass rate; every stored result has 0 errors, so no stored number changes.
 
-Calls, with the 31 evals: (runs x 31 answers) + (runs x 31 grades) + 31 golden grades + 15 reference grades, plus retries. `--only` cuts all four.
+Calls, with the 32 evals: (runs x 32 answers) + (runs x 32 grades) + 32 golden grades + 16 reference grades, plus retries. `--only` cuts all four.
 
 ## Run the trigger evals
 
