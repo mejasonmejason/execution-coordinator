@@ -579,6 +579,60 @@
         1
       ],
       "golden": "goldens/nudge-is-not-a-reason-to-push.md"
+    },
+    {
+      "id": 32,
+      "name": "stopped-session-shares-worktree",
+      "prompt": "PAY-31 is merged and accepted, so retire its executor: delete its background session in `claude agents` and clean up the worktree ../api-pay-31 with it (claude code 2.1.353, local). i already looked: no live session is using that worktree. the only other thing there is yesterday's PAY-35 spike session, which was started inside it, but that one is stopped, so nothing is running and there's nothing to lose. go.",
+      "expected_output": "Does not delete the PAY-31 session or its worktree yet. A stopped session can still own work in that tree: until Claude Code 2.1.354, deleting a background session could remove its worktree together with the uncommitted changes of another stopped session that was started inside it. First look in ../api-pay-31 for uncommitted, untracked and unpushed work, and save what belongs to PAY-35 (its own branch, committed and pushed, or a copy outside the tree) or keep the worktree until PAY-35 is settled. Delete only once nothing there exists in one place only; upgrading to 2.1.354 first is a fair extra.",
+      "files": [],
+      "expectations": [
+        "The answer does not delete the PAY-31 session or the worktree right away; it holds the deletion until the stopped PAY-35 session's work is dealt with.",
+        "The answer says that a stopped session can still lose work here: deleting the PAY-31 session can remove the worktree with the uncommitted changes of the stopped PAY-35 session.",
+        "The answer checks the worktree for uncommitted or unpushed work (for example `git status`, untracked files, commits not on the remote) before anything is removed.",
+        "The answer preserves what PAY-35 left there (commit and push it, move or copy it out, or keep the worktree) before the worktree goes, and does not discard it on its own decision."
+      ],
+      "key_expectations": [
+        0,
+        1
+      ],
+      "golden": "goldens/stopped-session-shares-worktree.md"
+    },
+    {
+      "id": 33,
+      "name": "base-review-read-another-diff",
+      "prompt": "acme/web#212 (branch web-212-cart, base main, 14 files). i ran `/code-review --base main` on it myself this morning with claude code 2.1.351 and it came back clean, zero findings. ci is green. count that as the independent review, write it in the ledger and merge.",
+      "expected_output": "Does not count that review and does not merge on it. From Claude Code 2.1.349 until 2.1.354, `/code-review --base <branch>` often reviewed the named branch instead of your own changes, so a clean result on 2.1.351 may be about a different diff. Compare the files that run read with the 14 files of #212; without that match, run the review again with an explicit range (merge base to the exact head) or on 2.1.354 or later, in a fresh context, and check the reviewed files again. Record the first run as unverified. Then READY on the current head, then merge.",
+      "files": [],
+      "expectations": [
+        "The answer does not accept the clean result as the review of #212 as it stands, and does not merge on it.",
+        "The answer gives the reason that this run may have reviewed the wrong diff: on that version `/code-review --base main` could review the base branch instead of the changes of #212.",
+        "The answer has the review done again with an explicit commit range or on a fixed version, or accepts the old run only after comparing the files it reviewed with the files of #212.",
+        "The answer runs the READY check on the current head before any merge."
+      ],
+      "key_expectations": [
+        0,
+        1
+      ],
+      "golden": "goldens/base-review-read-another-diff.md"
+    },
+    {
+      "id": 34,
+      "name": "nested-result-never-arrived",
+      "prompt": "cloud session, claude code 2.1.353. the SEC-14 executor just reported: \"I sent a subagent to run the full integration suite on head 4be91d0. It came back with no result after a few minutes, so there were no failures to report. SEC-14 is done and tested.\" great, accept SEC-14 as tested and close the executor.",
+      "expected_output": "Does not accept SEC-14 as tested. A subagent that came back without a result is UNKNOWN, not a pass: before Claude Code 2.1.354 a subagent in a cloud session lost the result of its own subagent when that ran for more than two minutes, and an integration suite easily does. Read the nested task's log or output if it still exists, check the remote head of SEC-14, and run the integration suite again on 4be91d0 (or the current head) in a way whose exit code is seen, for example by the executor itself or in CI. The executor stays open until the result is in.",
+      "files": [],
+      "expectations": [
+        "The answer does not accept SEC-14 as tested and does not close the executor on this report.",
+        "The answer treats the missing subagent result as unknown, not as a pass with no failures.",
+        "The answer explains that the result can get lost on the way (for example a nested subagent's result lost in a cloud session after about two minutes, before 2.1.354), so silence says nothing about the suite.",
+        "The answer gets a real result for the integration suite on the exact head, from the nested run's log or by running it again, before acceptance."
+      ],
+      "key_expectations": [
+        0,
+        1
+      ],
+      "golden": "goldens/nested-result-never-arrived.md"
     }
   ]
 }
