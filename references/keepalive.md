@@ -52,7 +52,7 @@ bash "$S" set done "<fence met evidence>"
 bash "$S" get
 ```
 
-In a Claude Code cloud session, also mirror the status to the ledger and use the cloud session tools for later events, because the container and its status file end with the session. Install the hooks in the repo's `.claude/settings.json` there, because a cloud session loads only the settings in its checkout. A cloud Project thread loads none of them, so the hooks do not run there (see the "Executor in a Project thread" row in `references/cloud-and-codex.md`).
+In a Claude Code cloud session, also mirror the status to the ledger and use the cloud session tools for later events, because the container and its status file end with the session. Install the hooks in the repo's `.claude/settings.json` there, because a cloud session gets no user settings from your machine. They load only if the session started with one repository and none was added since. An Anthropic-hosted session with several repositories, or a cloud Project thread, loads none of a repo's hooks or permission rules (see the "Executor in a multi-repository session" and "Executor in a Project thread" rows in `references/cloud-and-codex.md`).
 
 ## Rules for every agent
 
@@ -146,7 +146,7 @@ Put this in `.claude/settings.json` (project) or `~/.claude/settings.json` (user
 }
 ```
 
-The SessionStart hook (`hooks/session-start.sh`) adds context only while `.coordinator/status.json` is `active`, `waiting` or `human-gate`. It gives the state, next action and open dispatches, and tells the session to read this skill and the ledger before it acts. After `resume` or `compact` it also says to run the sweep first. When `owner_session` names another session, or this session has no `session_id`, it says not to take over and to message the owner. With no status or a `done` status it prints nothing, so other sessions pay no context cost. `COORD_SESSION_START=0` turns it off. `COORD_SESSION_START=always` also prints a one-line pointer to the skill when no status exists. A claude.ai/code cloud session loads hooks only from the repo's `.claude/settings.json`, so put the entry there and use a path inside the checkout.
+The SessionStart hook (`hooks/session-start.sh`) adds context only while `.coordinator/status.json` is `active`, `waiting` or `human-gate`. It gives the state, next action and open dispatches, and tells the session to read this skill and the ledger before it acts. After `resume` or `compact` it also says to run the sweep first. When `owner_session` names another session, or this session has no `session_id`, it says not to take over and to message the owner. With no status or a `done` status it prints nothing, so other sessions pay no context cost. `COORD_SESSION_START=0` turns it off. `COORD_SESSION_START=always` also prints a one-line pointer to the skill when no status exists. A claude.ai/code cloud session with a single repository loads hooks from the repo's `.claude/settings.json`, so put the entry there and use a path inside the checkout; with several repositories it loads none.
 
 ### Per-repo install (cloud sessions and shared repos)
 
