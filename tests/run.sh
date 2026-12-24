@@ -416,6 +416,47 @@ has "$out" "ACTION    PR comment by chatgpt-codex-connector: n1" "summary: the e
 fixtures; setj graphql.json ".data.repository.pullRequest.comments.nodes = $(cm 'chatgpt-codex-connector' "$CS") + $AG"
 "$pt" "$U" >/dev/null; t $? 0 "summary: a Completed summary before an agent reply is INFO"
 t "$(inj "${CS/📝 \*\*Code Review\*\*/📝 **Auth token leaks in login**}")" 1 "summary: an unknown review name is ACTION"
+# The current layout, a real body: a state line, a <details> wrapper and no known heading (#14, #16). The JSON decides.
+CN=$(cat <<'BODY'
+<!-- codex-pull-request-review-summary -->
+<!-- codex-review-state:v1 {"code_review":{"commit_sha":"abc1234567890abc1234567890abc1234567890a","has_any_findings":false,"has_unresolved_findings":false,"status":"completed"},"security_review":{"commit_sha":null,"has_any_findings":null,"has_unresolved_findings":null,"status":null}} -->
+
+<details>
+<summary><strong>Codex Review Summary</strong>: ✅ Completed</summary>
+
+This comment shows the latest Codex review activity on this pull request.
+
+| Review | Status | Commit | Review trigger |
+| --- | --- | --- | --- |
+| 📝 **Code Review** | ✅ **Completed** <relative-time datetime="2026-12-23T17:43:57.376841Z">2026-12-23T17:43:57.376841Z</relative-time> | `abc1234` | PR opened |
+
+</details>
+BODY
+)
+NS='"security_review":{"commit_sha":null,"has_any_findings":null,"has_unresolved_findings":null,"status":null}'
+t "$(inj "$CN")" 0 "state: a completed review of the head with no findings is INFO"
+t "$(inj "${CN/\"has_any_findings\":false/\"has_any_findings\":true}")" 0 "state: findings that are all resolved are INFO"
+t "$(inj "${CN/\"has_unresolved_findings\":false/\"has_unresolved_findings\":true}")" 1 "state: an unresolved finding is ACTION"
+t "$(inj "${CN/\"has_unresolved_findings\":false/\"has_unresolved_findings\":null}")" 1 "state: an unknown finding count is ACTION"
+t "$(inj "${CN/\"status\":\"completed\"/\"status\":\"running\"}")" 1 "state: a running review is ACTION"
+t "$(inj "${CN/\"status\":\"completed\"/\"status\":\"failed\"}")" 1 "state: a failed review is ACTION"
+t "$(inj "${CN/\"commit_sha\":\"abc1234/\"commit_sha\":\"b199446}")" 1 "state: a review of an older commit is ACTION"
+t "$(inj "${CN/\"status\":\"completed\"/\"status\":null}")" 1 "state: no review that ran is ACTION"
+t "$(inj "${CN/$NS/\"security_review\":{\"commit_sha\":\"abc1234\",\"has_unresolved_findings\":null,\"status\":\"running\"\}}")" 1 "state: a running security review beside a clean code review is ACTION"
+t "$(inj "${CN/:v1 \{/:v1 }")" 1 "state: JSON that cannot be read is ACTION"
+t "$(inj "${CN/:v1 \{/:v2 \{}")" 1 "state: an unknown state version is ACTION"
+t "$(inj "$CN"$'\n'"$(sed -n 2p <<<"$CN")")" 1 "state: two state lines are ACTION"
+fixtures; setj graphql.json ".data.repository.pullRequest.comments.nodes = $(cm 'alex' "$CN")"
+"$pt" "$U" >/dev/null; t $? 1 "state: the same body from another login is ACTION"
+fixtures; setj graphql.json ".data.repository.pullRequest.comments.nodes = $(cm 'chatgpt-codex-connector' "$CN")"
+"$ready" "$U" --paths "$ALL" >/dev/null; t $? 0 "state: ready.sh is READY with only a clean summary"
+COORD_NOTICE_PATTERNS="" "$pt" "$U" >/dev/null; t $? 1 "state: an empty COORD_NOTICE_PATTERNS turns the state rule off"
+setj graphql.json "del(.data.repository.pullRequest.headRefOid)"
+"$pt" "$U" >/dev/null; t $? 1 "state: with no head SHA a clean state is ACTION"
+# The two quota texts of #17
+t "$(inj "You have reached your Codex usage limits. $L2")" 0 "quota: the text with no 'for code reviews' is INFO"
+t "$(inj "$L1 $L2"$'\n'"${L3/codex\/cloud\//}")" 0 "quota: the older settings URL is INFO"
+t "$(inj "You have reached your Codex usage limits. $L2 P1: tokens leak in login.")" 1 "quota: the short text plus prose is ACTION"
 # A Completed row must name the current head (Codex review on #37)
 t "$(inj "${CS/\`abc1234\`/\`b199446\`}")" 1 "summary: a Completed row for an older commit is ACTION"
 t "$(inj "${C2/\`abc1234\` | Comment/\`b199446\` | Comment}")" 1 "summary: one row for an older commit among current rows is ACTION"
@@ -1037,6 +1078,11 @@ of='.hooks.PreToolUse[0] | [.matcher, .hooks[0].onFailure, (.hooks[0].command | 
 t "$(awk '/^```json$/{b=1;next} /^```$/{b=0} b' "$S/references/keepalive.md" | jq -r "select(.hooks.PreToolUse) | $of")" "Bash,block,true" "install: the keepalive.md JSON sets onFailure block on the gate"
 t "$(sed -n '/^#   { "hooks"/,/^#.*} ] } ] } }$/s/^# *//p' "$gate" | jq -r "$of")" "Bash,block,true" "install: the gate header JSON sets onFailure block"
 has "$(grep -F 'coordinator.sh gate`' "$S/references/keepalive.md")" '`"onFailure": "block"`' "install: the per-repo instructions set onFailure block on the gate"
+# This repo runs its own gate (.claude/ and .codex/ are export-ignored, so the release zip has neither file).
+for f in .claude/settings.json .codex/hooks.json; do
+  [ -f "$S/$f" ] || continue
+  t "$(jq -r '.hooks.PreToolUse[0] | [.matcher, .hooks[0].onFailure, (.hooks[0].command | test("/.claude/hooks/coordinator.sh\"? gate$"))] | map(tostring) | join(",")' "$S/$f")" "Bash,block,true" "install: $f runs the gate with onFailure block"
+done
 rm -rf "$NX"
 # The documented hook commands run through bash: a direct path exits 126 on a synced install, and a 126 gate fails open.
 t "$(grep -c '"command": "/path' "$S/references/keepalive.md" "$S/hooks/claude-merge-gate.sh" | awk -F: '{n+=$2} END {print n}')" 0 "nox: no documented hook command runs a hook by direct path"
