@@ -450,7 +450,9 @@ fixtures; setj graphql.json ".data.repository.pullRequest.comments.nodes = $(cm 
 "$pt" "$U" >/dev/null; t $? 1 "state: the same body from another login is ACTION"
 fixtures; setj graphql.json ".data.repository.pullRequest.comments.nodes = $(cm 'chatgpt-codex-connector' "$CN")"
 "$ready" "$U" --paths "$ALL" >/dev/null; t $? 0 "state: ready.sh is READY with only a clean summary"
-COORD_NOTICE_PATTERNS="" "$pt" "$U" >/dev/null; t $? 1 "state: an empty COORD_NOTICE_PATTERNS turns the state rule off"
+for np in '' 'acme-bot:Build quota'; do
+  COORD_NOTICE_PATTERNS="$np" "$pt" "$U" >/dev/null; t $? 1 "state: COORD_NOTICE_PATTERNS='$np' decides alone, with no state rule"
+done
 setj graphql.json "del(.data.repository.pullRequest.headRefOid)"
 "$pt" "$U" >/dev/null; t $? 1 "state: with no head SHA a clean state is ACTION"
 # The two quota texts of #17

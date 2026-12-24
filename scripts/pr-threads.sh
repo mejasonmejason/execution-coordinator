@@ -30,7 +30,7 @@
 # (3) The same comment in its newer layout holds a machine line, "<!-- codex-review-state:v1 {json} -->" (#14, #16). The
 # script then reads that JSON, not the prose around it, because the layout keeps changing. It is INFO only when at least
 # one review ran and every review that ran is "completed", has no unresolved findings and names the current PR head.
-# Anything else, two state lines or JSON it cannot read included, stays ACTION. An empty $COORD_NOTICE_PATTERNS turns it off.
+# Anything else, two state lines or JSON it cannot read included, stays ACTION. It is part of the default only: once $COORD_NOTICE_PATTERNS is set, that list alone decides.
 # A pair with no colon, an empty login, an empty regex, or a regex jq rejects is a broken config: the script
 # prints an ERROR line on stderr and exits 3 before it reads any PR, so READY cannot pass on it.
 # A pair whose login is "*" (wildcard) is a broken config by default: a broad regex would turn comments from
@@ -51,6 +51,7 @@ IGNORE="${IGNORE_LOGINS:-codecov,dependabot,renovate,github-actions-notices}"
 DEFAULT_NOTICES='chatgpt-codex-connector[bot]:You have reached your Codex usage limits(?: for code reviews)?\.(\s+You can see your limits in the \[Codex usage dashboard\]\(https://chatgpt\.com/codex/cloud/settings/usage\)\.)?(\s+To continue using code reviews, you can upgrade your account or add credits to your account and enable them for code reviews in your \[settings\]\(https://chatgpt\.com/(?:codex/cloud/)?settings/code-review\)\.)?'
 DEFAULT_NOTICES+='|chatgpt-codex-connector[bot]:<!-- codex-pull-request-review-summary -->\s+## Codex Review Summary\s+This comment shows the latest Codex review activity on this pull request\.\s+\x7C Review \x7C Status \x7C Commit \x7C Review trigger \x7C\s+\x7C --- \x7C --- \x7C --- \x7C --- \x7C(?:\s+\x7C \S{1,2} \*\*(?:Code)?(?:Security)? Review\*\* \x7C ✅ \*\*Completed\*\* <relative-time datetime="[0-9TZ:.+-]{1,40}">[0-9TZ:.+-]{1,40}</relative-time> \x7C `[0-9a-f]{7,40}` \x7C [A-Za-z@" ]{1,40} \x7C){1,10}\s+<details> <summary>ℹ️ About Codex in GitHub</summary>\s+<br/>\s+\[Your team has set up Codex to review pull requests in this repo\]\(https://chatgpt\.com/codex/cloud/settings/general\)\. Reviews are triggered when you\s+- Open a pull request for review\s+- Mark a draft as ready\s+- Comment "@codex review" or "@codex security review"\.\s+Codex reacts with 👀 while any review is running, comments if it has suggestions, and reacts with 👍 once all reviews finish with no findings\.\s+</details>'
 NOTICES="${COORD_NOTICE_PATTERNS-$DEFAULT_NOTICES}"
+STATE_RULE=1; [ -z "${COORD_NOTICE_PATTERNS+set}" ] || STATE_RULE=0
 ALLOW_WILDCARD="${COORD_NOTICE_ALLOW_WILDCARD:-0}"
 status=0
 
@@ -132,7 +133,7 @@ for url in "$@"; do
   if [ -z "${json//[[:space:]]/}" ]; then
     echo "ERROR  $url empty response" >&2; status=3; continue
   fi
-  out=$(jq -r --arg m "$MARKER" --arg ign "$IGNORE" --arg nt "$NOTICES" '
+  out=$(jq -r --arg m "$MARKER" --arg ign "$IGNORE" --arg nt "$NOTICES" --arg sr "$STATE_RULE" '
     def agent: (.body // "") as $b | any($m | split("|")[]; . as $x | $b | contains($x));
     def ignored: ((.author.login // "ghost") as $l | ($ign | split(",")) | index($l)) != null;
     def unbot: sub("\\[bot\\]$"; "");
@@ -153,7 +154,7 @@ for url in "$@"; do
           (index(":") as $i | .[:$i]) as $pl | (index(":") as $i | .[$i+1:]) as $re
           | ($pl == "*" or ($pl | unbot) == ($l | unbot)) and ($re != "")
             and ($b | test("\\A\\s*(?:" + $re + ")\\s*\\z"; "i")));
-    def codex_clean($h): status_comment and $nt != "" and ($h | type) == "string" and $h != ""
+    def codex_clean($h): status_comment and $sr == "1" and ($h | type) == "string" and $h != ""
       and ([(.body // "") | scan("<!-- codex-review-state:v1 (.*?) -->") | .[0] | (try fromjson catch null)] as $s
         | ($s | length) == 1 and ($s[0] | type) == "object" and all($s[0][]; type == "object")
         and ([$s[0][] | select(.status != null)] | length > 0
