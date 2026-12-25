@@ -269,7 +269,7 @@ for (const f of files) {
   t(wall.logs.some(l => /WARNING X reader: 2026-12-20 login-wall/.test(l)) && wall.out.x_reader[0].state === 'login-wall', 'learning: a blocked reader is logged and returned as an x_reader row')
   const quiet = await inbox([row('ok')])
   t(quiet.src.reachable && quiet.src.kept === 0 && quiet.x === '' && !quiet.logs.some(l => /X reader/.test(l)), 'learning: an empty reader list with ok is a quiet day, X stays reachable')
-  const nostat = await inbox([row('', 0, { note: 'stopped at login screen' })])
+  const nostat = await inbox([row('', 0, { note: 'stopped at\n\nlogin screen' })])
   t(!nostat.src.reachable && /unverified on 2026-12-20 \(stopped at login screen\)/.test(nostat.x), 'learning: an empty reader list with no status is unverified, never a quiet day', nostat.x)
   t(/browser-unreachable/.test((await inbox([row('browser-unreachable')])).x), 'learning: a reader with no browser makes X unreachable')
   t(/unverified/.test((await inbox([row('fine', 3)])).x), 'learning: an unknown reader status is unverified, also with posts')

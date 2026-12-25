@@ -297,7 +297,7 @@ let xReader = []
 const readInbox = r => {
   if (!r) return r
   xReader = (r.reader_posts || []).map(p => ({ date: str(p.date), posted_at: str(p.posted_at), state: readerState(p),
-    post_count: Number(p.post_count) || 0, note: str(p.note) }))
+    post_count: Number(p.post_count) || 0, note: str(p.note).replace(/\s+/g, ' ') }))
     .sort((a, b) => (a.posted_at < b.posted_at ? -1 : a.posted_at > b.posted_at ? 1 : 0))
   const last = xReader[xReader.length - 1]
   if (!last) {
