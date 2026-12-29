@@ -1,6 +1,6 @@
 {
- "last_run": "2026-12-28",
- "last_report": "learning/2026-12-28.md",
+ "last_run": "2026-12-29",
+ "last_report": "learning/2026-12-29.md",
  "seen": [
   "https://aiparabellum.com/whats-new-in-claude-code-dec-14-20/",
   "https://aiparabellum.com/whats-new-in-claude-code-dec-14-20/@2026-12-21#code-review-gets-stack-and-fewer-nitpick-vtq3k8i1",
@@ -441,13 +441,35 @@
   "https://x.com/gryhkn/status/2137112927404450196@2026-12-27#2137112927404450196-br0ywr1r",
   "https://x.com/marouane53/status/2137007206809874707@2026-12-27#2137007206809874707-qcp7xde8",
   "https://x.com/bcherny/status/2136639215517786301@2026-12-26#2136639215517786301-gpe1palv",
-  "https://x.com/adocomplete/status/2137262236640981421@2026-12-27#2137262236640981421-cyacjsmw"
+  "https://x.com/adocomplete/status/2137262236640981421@2026-12-27#2137262236640981421-cyacjsmw",
+  "https://code.claude.com/docs/en/agent-view#read-session-state-from-a-script@undated#read-session-state-from-a-script-ncwh86qy",
+  "https://code.claude.com/docs/en/approvals-policy#what-can-still-count-after-a-push@undated#what-can-still-count-after-a-push-99om0gdv",
+  "https://code.claude.com/docs/en/approvals-setup#switch-from-observe-mode-to-enforcement@undated#switch-from-observe-mode-to-enforcement-lrilgjx4",
+  "https://code.claude.com/docs/en/claude-code-on-the-web#environment-expired@undated#environment-expired-saxbjxnd",
+  "https://code.claude.com/docs/en/claude-code-on-the-web#how-claude-responds-to-pr-activity@undated#how-claude-responds-to-pr-activity-nw35aqk6",
+  "https://code.claude.com/docs/en/pr-steward-setup#skip-code-review-on-pr-steward’s-pushes@undated#skip-code-review-on-pr-steward-s-pushes-g11otaq8",
+  "https://code.claude.com/docs/en/sessions#flags-to-pass-again-when-you-resume@undated#flags-to-pass-again-when-you-resume-5t9a0332",
+  "https://code.claude.com/docs/en/sessions#permission-mode-on-resume@undated#permission-mode-on-resume-trhrj1a2",
+  "https://code.claude.com/docs/en/workflows#when-a-run-hits-your-usage-limit@undated#when-a-run-hits-your-usage-limit-acenu1gz",
+  "https://code.claude.com/docs/en/workflows#when-an-agent-stalls-and-restarts@undated#when-an-agent-stalls-and-restarts-x6u56ngv",
+  "https://dev.to/ar9avg/thirteen-words-in-a-hook-message-changed-what-claude-did-next-5a2i@2026-12-28#1-the-message-is-part-of-the-control-97yb44gx",
+  "https://dev.to/javadzareei/two-agents-share-one-machine-the-gate-said-no-three-times-22pj@2026-12-28#how-the-record-is-laid-out-fu7rh43c",
+  "https://dev.to/joshinamsterdamai/we-pulled-a-new-claudemd-while-claude-code-was-open-it-kept-following-the-old-one-20-of-20-5e10@2026-12-28#what-to-do-about-it-24ewopdo",
+  "https://dev.to/joshinamsterdamai/we-ran-compact-and-quizzed-claude-code-on-250-facts-it-kept-what-wed-typed-and-forgot-what-it-4hai@2026-12-28#why-those-two-survive-qa3sniza",
+  "https://dev.to/omerbinsaleem/your-prompt-test-passed-did-the-agent-behave-any-differently-1dd7@2026-12-29#how-to-do-it-qj9cwbdg",
+  "https://dev.to/perrylink/replacing-i-tested-it-with-a-four-phase-agent-delivery-gate-3moe@2026-12-29#how-it-works-k08hodnq",
+  "https://dev.to/redlex/running-long-persistent-work-in-claude-code-goal-hooks-compaction-and-hard-caps-3gk6@2026-12-28#context-compaction-and-subagents-5r7yo8uh",
+  "https://github.com/cursor/plugins@2026-12-29#2137843243492532241-7dd75li0",
+  "https://github.com/mejasonmejason/execution-coordinator/issues/33#issuecomment-8184025026@2026-12-29#x-ai-tab-2026-12-29-5gtn5p2v",
+  "https://github.com/mejasonmejason/execution-coordinator/pull/107@2026-12-28#094ce5397efcecb5767e7b6384ac2cd3ccbba3bd-u2m5xm7f",
+  "https://x.com/Grirku/status/2137636395736825907@2026-12-28#2137636395736825907-a3wwmjnz",
+  "https://x.com/leo114119/status/2137843569255706659@2026-12-29#2137843569255706659-zqbvrs2i"
  ],
  "unreachable": {
   "https://x.com/mentalium_/status/2124177042778321182": "HTTP 402 login wall (2026-11-29)",
-  "trigger-health": "list_triggers not available in the scheduled session (2026-12-07, 2026-12-08, 2026-12-09, 2026-12-10, 2026-12-11, 2026-12-12, 2026-12-13, 2026-12-14, 2026-12-15, 2026-12-16, 2026-12-17, 2026-12-18, 2026-12-19, 2026-12-20, 2026-12-21, 2026-12-22, 2026-12-23, 2026-12-24, 2026-12-25, 2026-12-26, 2026-12-27, 2026-12-28)",
+  "trigger-health": "list_triggers not available in the scheduled session (2026-12-07, 2026-12-08, 2026-12-09, 2026-12-10, 2026-12-11, 2026-12-12, 2026-12-13, 2026-12-14, 2026-12-15, 2026-12-16, 2026-12-17, 2026-12-18, 2026-12-19, 2026-12-20, 2026-12-21, 2026-12-22, 2026-12-23, 2026-12-24, 2026-12-25, 2026-12-26, 2026-12-27, 2026-12-28, 2026-12-29)",
   "github-commit-pages": "HTTP 403 via session proxy for api.github.com on other repos (2026-12-10 to 2026-12-13); skeptics read public pages with WebFetch and public clones instead",
-  "x-posts-direct": "x.com status pages return HTTP 402 to skeptics (2026-12-12, 2026-12-14, 2026-12-15: 7 of 8 inbox items unverifiable); X is read through inbox #33, and posts without a linked source cannot be verified. 2026-12-16: X items verified through their linked sources. 2026-12-17: x.com still HTTP 402; 3 X items verified through linked sources. 2026-12-18: x.com still HTTP 402; 1 X item verified through its linked article. 2026-12-19: x.com still HTTP 402; 7 X items verified through linked articles or the official changelog. 2026-12-20: x.com still HTTP 402; 3 X items (from the 2026-12-19 inbox post) verified through the linked page or the official changelog. 2026-12-21: x.com still HTTP 402; no X items. 2026-12-22: x.com still unreachable to skeptics; 6 X items checked through other sources (one only through search summaries). 2026-12-23: x.com still HTTP 402; 2 X items (from the 2026-12-22 inbox post) checked through other sources. 2026-12-24: x.com still HTTP 402; 5 X items (from the 2026-12-23 and 2026-12-24 inbox posts) checked through other sources. 2026-12-25: x.com still HTTP 402; 6 X items (from the 2026-12-24 and 2026-12-25 inbox posts) checked through official docs or press coverage. 2026-12-26: x.com still HTTP 402; 3 X items (from the 2026-12-25 and 2026-12-26 inbox posts) checked through an article or repository. 2026-12-27: x.com still HTTP 402; 5 X items (from the 2026-12-26 and 2026-12-27 inbox posts) checked through papers or official docs. 2026-12-28: x.com still HTTP 402; 5 X items (from the 2026-12-27 and 2026-12-28 inbox posts): 2 confirmed in part through official docs, 3 read through the inbox only."
+  "x-posts-direct": "x.com status pages return HTTP 402 to skeptics (2026-12-12, 2026-12-14, 2026-12-15: 7 of 8 inbox items unverifiable); X is read through inbox #33, and posts without a linked source cannot be verified. 2026-12-16: X items verified through their linked sources. 2026-12-17: x.com still HTTP 402; 3 X items verified through linked sources. 2026-12-18: x.com still HTTP 402; 1 X item verified through its linked article. 2026-12-19: x.com still HTTP 402; 7 X items verified through linked articles or the official changelog. 2026-12-20: x.com still HTTP 402; 3 X items (from the 2026-12-19 inbox post) verified through the linked page or the official changelog. 2026-12-21: x.com still HTTP 402; no X items. 2026-12-22: x.com still unreachable to skeptics; 6 X items checked through other sources (one only through search summaries). 2026-12-23: x.com still HTTP 402; 2 X items (from the 2026-12-22 inbox post) checked through other sources. 2026-12-24: x.com still HTTP 402; 5 X items (from the 2026-12-23 and 2026-12-24 inbox posts) checked through other sources. 2026-12-25: x.com still HTTP 402; 6 X items (from the 2026-12-24 and 2026-12-25 inbox posts) checked through official docs or press coverage. 2026-12-26: x.com still HTTP 402; 3 X items (from the 2026-12-25 and 2026-12-26 inbox posts) checked through an article or repository. 2026-12-27: x.com still HTTP 402; 5 X items (from the 2026-12-26 and 2026-12-27 inbox posts) checked through papers or official docs. 2026-12-28: x.com still HTTP 402; 5 X items (from the 2026-12-27 and 2026-12-28 inbox posts): 2 confirmed in part through official docs, 3 read through the inbox only. 2026-12-29: x.com still HTTP 402; 3 X items (from the 2026-12-28 and 2026-12-29 inbox posts) checked through a repository, official docs or an interview transcript."
  },
  "note": "seen holds finding keys url@YYYY-MM-DD (the date of the item itself). A plain URL is permanently seen. Changelogs, docs and repo trees are keyed by date so later entries at the same URL are still reported.",
  "automation_health": []
