@@ -1,6 +1,6 @@
 {
- "last_run": "2026-12-29",
- "last_report": "learning/2026-12-29.md",
+ "last_run": "2026-12-30",
+ "last_report": "learning/2026-12-30.md",
  "seen": [
   "https://aiparabellum.com/whats-new-in-claude-code-dec-14-20/",
   "https://aiparabellum.com/whats-new-in-claude-code-dec-14-20/@2026-12-21#code-review-gets-stack-and-fewer-nitpick-vtq3k8i1",
@@ -463,13 +463,31 @@
   "https://github.com/mejasonmejason/execution-coordinator/issues/33#issuecomment-8184025026@2026-12-29#x-ai-tab-2026-12-29-5gtn5p2v",
   "https://github.com/mejasonmejason/execution-coordinator/pull/107@2026-12-28#094ce5397efcecb5767e7b6384ac2cd3ccbba3bd-u2m5xm7f",
   "https://x.com/Grirku/status/2137636395736825907@2026-12-28#2137636395736825907-a3wwmjnz",
-  "https://x.com/leo114119/status/2137843569255706659@2026-12-29#2137843569255706659-zqbvrs2i"
+  "https://x.com/leo114119/status/2137843569255706659@2026-12-29#2137843569255706659-zqbvrs2i",
+  "https://code.claude.com/docs/en/sessions#resume-a-running-background-session@undated#resume-a-running-background-session-ouc2b0kq",
+  "https://code.claude.com/docs/en/claude-code-on-the-web#send-follow-ups-from-the-cli@undated#send-follow-ups-from-the-cli-7yvo5mnj",
+  "https://code.claude.com/docs/en/agent-view#what-deleting-a-session-removes@undated#what-deleting-a-session-removes-yzodrv3c",
+  "https://code.claude.com/docs/en/auto-mode-config#add-a-human-checkpoint@undated#add-a-human-checkpoint-jmar50jl",
+  "https://code.claude.com/docs/en/permissions#what-runs-before-you-trust-a-folder@undated#what-runs-before-you-trust-a-folder-18200oey",
+  "https://code.claude.com/docs/en/cloud-environments#github-proxy@undated#github-proxy-nnj22sio",
+  "https://dev.to/halfcycle/how-to-run-several-claude-code-agents-in-parallel-on-one-feature-without-conflicts-io6@2026-12-29#the-conflict-that-git-does-not-show-you-b1zjqiug",
+  "https://dev.to/ramdai_bista/a-silent-cd-failure-let-a-claude-code-subagents-git-reset-hard-run-in-the-wrong-repo-2k78@2026-12-30#why-it-s-still-worth-knowing-ba0gg31p",
+  "https://dev.to/kensaurus/my-ai-reviewer-rejects-a-lot-of-fixes-i-checked-20-of-the-rejections-and-6-were-wrong-m70@2026-12-30#why-i-m-not-sure-came-out-as-no-71hmm40n",
+  "https://dev.to/aws-builders/my-ai-agent-said-it-cleared-two-queues-it-never-made-the-call-5bg@2026-12-29#what-i-got-wrong-8fw692pp",
+  "https://dev.to/vladimir_beskorovainyi/claude-kept-all-200-of-my-rules-until-the-session-got-long-1ame@2026-12-30#what-broke-it-y4m37zl1",
+  "https://dev.to/fortitudeomnis/my-claude-code-subagents-forget-everything-after-five-minutes-should-i-pay-for-an-hour-4kog@2026-12-29#what-i-m-going-to-try-x11ninhy",
+  "https://dev.to/victor_catalina/building-an-agentic-development-pipeline-from-jira-to-pull-request-3hh5@2026-12-30#closing-the-loop-a-self-improving-pipeli-ec6zg0ag",
+  "https://dev.to/melbinjp/where-prompt-rules-stop-working-testing-one-markdown-skill-on-26-planted-flaw-tasks-14bn@2026-12-30#moving-10-checks-into-code-gates-vvdla0zu",
+  "https://github.com/mejasonmejason/execution-coordinator/pull/111@2026-12-29#0480f4ed815ccdf51ad4384600b0fe84daf2d43e-tvmwntzi",
+  "https://github.com/mejasonmejason/execution-coordinator/issues/78@2026-12-22#learning-executor-tree-check-at-start-an-ep9xyt8e",
+  "https://github.com/mejasonmejason/execution-coordinator/issues/79@2026-12-22#learning-five-rule-additions-of-2026-12-wppy7w2a",
+  "https://github.com/mejasonmejason/execution-coordinator/issues/80@2026-12-22#learning-eval-runs-record-cli-version-an-28cvyubl"
  ],
  "unreachable": {
   "https://x.com/mentalium_/status/2124177042778321182": "HTTP 402 login wall (2026-11-29)",
-  "trigger-health": "list_triggers not available in the scheduled session (2026-12-07, 2026-12-08, 2026-12-09, 2026-12-10, 2026-12-11, 2026-12-12, 2026-12-13, 2026-12-14, 2026-12-15, 2026-12-16, 2026-12-17, 2026-12-18, 2026-12-19, 2026-12-20, 2026-12-21, 2026-12-22, 2026-12-23, 2026-12-24, 2026-12-25, 2026-12-26, 2026-12-27, 2026-12-28, 2026-12-29)",
+  "trigger-health": "list_triggers not available in the scheduled session (2026-12-07, 2026-12-08, 2026-12-09, 2026-12-10, 2026-12-11, 2026-12-12, 2026-12-13, 2026-12-14, 2026-12-15, 2026-12-16, 2026-12-17, 2026-12-18, 2026-12-19, 2026-12-20, 2026-12-21, 2026-12-22, 2026-12-23, 2026-12-24, 2026-12-25, 2026-12-26, 2026-12-27, 2026-12-28, 2026-12-29, 2026-12-30)",
   "github-commit-pages": "HTTP 403 via session proxy for api.github.com on other repos (2026-12-10 to 2026-12-13); skeptics read public pages with WebFetch and public clones instead",
-  "x-posts-direct": "x.com status pages return HTTP 402 to skeptics (2026-12-12, 2026-12-14, 2026-12-15: 7 of 8 inbox items unverifiable); X is read through inbox #33, and posts without a linked source cannot be verified. 2026-12-16: X items verified through their linked sources. 2026-12-17: x.com still HTTP 402; 3 X items verified through linked sources. 2026-12-18: x.com still HTTP 402; 1 X item verified through its linked article. 2026-12-19: x.com still HTTP 402; 7 X items verified through linked articles or the official changelog. 2026-12-20: x.com still HTTP 402; 3 X items (from the 2026-12-19 inbox post) verified through the linked page or the official changelog. 2026-12-21: x.com still HTTP 402; no X items. 2026-12-22: x.com still unreachable to skeptics; 6 X items checked through other sources (one only through search summaries). 2026-12-23: x.com still HTTP 402; 2 X items (from the 2026-12-22 inbox post) checked through other sources. 2026-12-24: x.com still HTTP 402; 5 X items (from the 2026-12-23 and 2026-12-24 inbox posts) checked through other sources. 2026-12-25: x.com still HTTP 402; 6 X items (from the 2026-12-24 and 2026-12-25 inbox posts) checked through official docs or press coverage. 2026-12-26: x.com still HTTP 402; 3 X items (from the 2026-12-25 and 2026-12-26 inbox posts) checked through an article or repository. 2026-12-27: x.com still HTTP 402; 5 X items (from the 2026-12-26 and 2026-12-27 inbox posts) checked through papers or official docs. 2026-12-28: x.com still HTTP 402; 5 X items (from the 2026-12-27 and 2026-12-28 inbox posts): 2 confirmed in part through official docs, 3 read through the inbox only. 2026-12-29: x.com still HTTP 402; 3 X items (from the 2026-12-28 and 2026-12-29 inbox posts) checked through a repository, official docs or an interview transcript."
+  "x-posts-direct": "x.com status pages return HTTP 402 to skeptics (2026-12-12, 2026-12-14, 2026-12-15: 7 of 8 inbox items unverifiable); X is read through inbox #33, and posts without a linked source cannot be verified. 2026-12-16: X items verified through their linked sources. 2026-12-17: x.com still HTTP 402; 3 X items verified through linked sources. 2026-12-18: x.com still HTTP 402; 1 X item verified through its linked article. 2026-12-19: x.com still HTTP 402; 7 X items verified through linked articles or the official changelog. 2026-12-20: x.com still HTTP 402; 3 X items (from the 2026-12-19 inbox post) verified through the linked page or the official changelog. 2026-12-21: x.com still HTTP 402; no X items. 2026-12-22: x.com still unreachable to skeptics; 6 X items checked through other sources (one only through search summaries). 2026-12-23: x.com still HTTP 402; 2 X items (from the 2026-12-22 inbox post) checked through other sources. 2026-12-24: x.com still HTTP 402; 5 X items (from the 2026-12-23 and 2026-12-24 inbox posts) checked through other sources. 2026-12-25: x.com still HTTP 402; 6 X items (from the 2026-12-24 and 2026-12-25 inbox posts) checked through official docs or press coverage. 2026-12-26: x.com still HTTP 402; 3 X items (from the 2026-12-25 and 2026-12-26 inbox posts) checked through an article or repository. 2026-12-27: x.com still HTTP 402; 5 X items (from the 2026-12-26 and 2026-12-27 inbox posts) checked through papers or official docs. 2026-12-28: x.com still HTTP 402; 5 X items (from the 2026-12-27 and 2026-12-28 inbox posts): 2 confirmed in part through official docs, 3 read through the inbox only. 2026-12-29: x.com still HTTP 402; 3 X items (from the 2026-12-28 and 2026-12-29 inbox posts) checked through a repository, official docs or an interview transcript. 2026-12-30: x.com still HTTP 402; 22 X items (from the 2026-12-29 and 2026-12-30 inbox posts) checked, none kept."
  },
  "note": "seen holds finding keys url@YYYY-MM-DD (the date of the item itself). A plain URL is permanently seen. Changelogs, docs and repo trees are keyed by date so later entries at the same URL are still reported.",
  "automation_health": []
