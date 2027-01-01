@@ -101,7 +101,7 @@ The check fails if free memory is under 30%, swap is 80% or more used while free
 ## Local test runs
 
 - Cap workers and force an exit, for example `jest --maxWorkers=2 --forceExit`, and run under a timeout. Test runners can keep workers alive after the last result prints.
-- After reading the result, confirm the whole process tree exited (`pgrep -f` with the runner's name and its first letter in brackets, for example `pgrep -f '[j]est'`, run as its own command rather than in the same shell line as the runner, so the check does not match its own shell). Kill your own leftover tree. A parent that restarts workers needs the parent killed too.
+- After reading the result, confirm the whole process tree exited (for example `pgrep -f '[j]est'`, bracketed and run as its own command, as for the lock above). Kill your own leftover tree. A parent that restarts workers needs the parent killed too.
 - A test tree older than 15 minutes whose result you already reported is orphaned: kill it.
 
 ## Hosted briefs
