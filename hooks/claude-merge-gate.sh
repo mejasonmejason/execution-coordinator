@@ -69,13 +69,14 @@ segs=$(jq -rn --arg cmd "$command" --arg host "${GH_HOST:-github.com}" '
       walk(0; false);
   # The merge arguments: the selector, -R, and --auto / --disable-auto only as flags, never as the value of a flag.
   def margs($a; $repo):
-    reduce range(0; $a | length) as $i ({skip: false, repo: $repo, sel: null, auto: false, dis: false};
+    reduce range(0; $a | length) as $i ({skip: false, repo: $repo, sel: null, auto: false, dis: false, admin: false};
       if .skip then .skip = false
       elif $a[$i] == "-R" or $a[$i] == "--repo" then .repo = $a[$i + 1] | .skip = true
       elif ($a[$i] | startswith("--repo=")) then .repo = $a[$i][7:]
       elif ($a[$i] | test("^-R.")) then .repo = ($a[$i][2:] | ltrimstr("="))
       elif $a[$i] == "--auto" then .auto = true
       elif $a[$i] == "--disable-auto" then .dis = true
+      elif $a[$i] == "--admin" or ($a[$i] | startswith("--admin=")) then .admin = true
       elif ($a[$i] | test("^-(b|t|F|A|-body|-subject|-body-file|-match-head-commit|-author-email)$")) then .skip = true
       elif ($a[$i] | startswith("-") | not) and .sel == null then .sel = $a[$i]
       else . end);
@@ -142,7 +143,7 @@ segs=$(jq -rn --arg cmd "$command" --arg host "${GH_HOST:-github.com}" '
   | if $p != null and $u[$p.i] == "merge" then
       margs($u[$p.i + 1:]; $p.repo // $g.repo // $c.repo)
       | {seg: $seg, bad: ($raw[$p.i + 1:] | prmerge), t: {selector: .sel, repo: .repo, host: ($p.host // $g.host // $c.host),
-         auto: .auto, disabled: .dis, override: $c.ov, cd: $cd}}
+         auto: .auto, disabled: .dis, admin: .admin, override: $c.ov, cd: $cd}}
     elif $gi != null and $u[$gi + 1] == "api" and ($seg | test("repos/[^/\\s\"\u0027]+/[^/\\s\"\u0027]+/pulls/[0-9]+/merge(-async)?\\b")) then
       ($seg | capture("repos/(?<o>[^/\\s\"\u0027]+)/(?<r>[^/\\s\"\u0027]+)/pulls/(?<n>[0-9]+)/merge")) as $m
       | (([ $seg | capture("--hostname[ =](?<h>[^\\s\"\u0027]+)") | .h ][0]) // $c.host // $host) as $h
@@ -191,8 +192,11 @@ log_override() {
 fails=""; reasons=()
 while IFS= read -r t; do
   [ -n "$t" ] || continue
-  IFS=$'\x1f' read -r reason dis sel repo auto host cd \
-    < <(jq -r '[.override, .disabled, .selector, .repo, .auto, .host, .cd] | map(. // "" | tostring) | join("\u001f")' <<<"$t")
+  IFS=$'\x1f' read -r reason dis sel repo auto host cd admin \
+    < <(jq -r '[.override, .disabled, .selector, .repo, .auto, .host, .cd, .admin] | map(. // "" | tostring) | join("\u001f")' <<<"$t")
+  if [ "$admin" = true ]; then  # bypasses required checks and reviews, so no override covers it
+    fails+="--admin bypasses branch protection; merge without it"$'\n'; continue
+  fi
   if [ -n "$reason" ]; then reasons+=("$reason"); continue; fi
   [ "$dis" = true ] && continue
   if [[ "$sel" =~ ^https?://[^/]+/[^/]+/[^/]+/pull/[0-9]+ ]] || [[ "$sel" =~ ^([^/[:space:]]+/)?[^/#[:space:]]+/[^/#[:space:]]+#[0-9]+$ ]]; then

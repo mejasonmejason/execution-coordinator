@@ -133,7 +133,7 @@ The acceptance criteria and the risk floor are in SKILL.md. This is how the revi
 SKILL.md forbids deleting, skipping, weakening or re-baselining tests or lint to get green. These rules make that check concrete:
 
 - Explain every test change in the PR. Also explain each `scripts/ready.sh` warning about deleted tests or changed CI, test or lint config.
-- For a bug fix, prove the test fails without the fix, then restore the fix.
+- Prove that each new test can fail. For a bug fix, run it without the fix; for other new tests, break the behavior they cover. Restore the code, and record both runs in the PR. An assertion that only checks that something exists proves nothing about what it does.
 - Record the failures already present at the dispatch base, so they are not blamed on the change.
 - For auth, security, payments and data migrations, use an independent test writer who works from the spec and does not see the implementation, because a writer who sees the code tests what it does, not what it should do.
 - Relaxed thresholds, comparisons or tolerances, downgraded checks and removed metrics all weaken gates. Justify each one in the PR.
