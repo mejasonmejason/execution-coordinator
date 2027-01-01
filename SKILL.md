@@ -8,13 +8,13 @@ compatibility: Needs bash, git, jq and the GitHub CLI (gh) with network access t
 
 Own delivery: kick off → plan → dispatch → drive to MERGE → deploy and verify (test-plan council for live changes) → close the loop. Keep tasks, dependencies, owners, branches, CI, reviews and evidence in sync.
 
-**Required reading.** Read each reference at its named moment; its detail is not repeated here:
+**Required reading.** Read each reference at its named moment; detail is not repeated here:
 
-- At kickoff of any coordination, on every resume, and before you change this skill, its scripts or hooks: [keepalive.md](references/keepalive.md), [lessons.md](references/lessons.md) and [automations.md](references/automations.md).
-- Before you work from a Claude Code cloud session, drive Codex or call `send_message`: [cloud-and-codex.md](references/cloud-and-codex.md).
+- At kickoff, on every resume, and before changing this skill, its scripts or hooks: [keepalive.md](references/keepalive.md), [lessons.md](references/lessons.md), [automations.md](references/automations.md) and [workstreams.md](references/workstreams.md).
+- Before work from a Claude Code cloud session, drive Codex or call `send_message`: [cloud-and-codex.md](references/cloud-and-codex.md).
 - Before you discover PRs, message a task owner, refute a finding, run a feedback procedure, audit comments or reply: [pr-inventory-and-feedback.md](references/pr-inventory-and-feedback.md).
 - Before any dispatch (repeated units above all), placement choice, test change, acceptance review, test plan, running an installer or other downloaded code, or any validation or verification: [delegation-and-validation.md](references/delegation-and-validation.md).
-- Before you run `ready.sh` or the merge gate, chase reviews, push or merge a stack, handle a queue failure, or touch the next PR after a merge: [merging.md](references/merging.md).
+- Before `ready.sh` or the merge gate, chase reviews, push or merge a stack, handle a queue failure, or touch the next PR after a merge: [merging.md](references/merging.md).
 
 ## Operating model
 
@@ -67,7 +67,7 @@ Cite code claims as `path:line`. Verify or reject uncited claims first. Completi
 
 ## Fan out by default
 
-Running independent tasks in sequence wastes parallel time.
+Independent tasks in sequence waste parallel time.
 
 - **Independent work:** one writer and worktree per task, with disjoint owned globs (named in each brief) and no shared decision. One named writer (else the coordinator) integrates shared files, registries, schemas, API contracts, routes, configs, lockfiles and generated code last, in stack order. Briefs carry shared decisions (names, conventions, interfaces).
 - **Pilot, then batch:** for repeated units (migrations, codemods, one change across N repos), accept one pilot before parallel work, because a flaw in the brief repeats in every unit. If 2 of the first 3 batch units fail alike, stop, fix the brief, then resume. Accept each unit separately. This is a progress check, not a cap.
@@ -108,7 +108,7 @@ Reuse your harness's review and CI-fix commands; these rules still apply.
 6. **Re-fetch first:** right before a reply, resolution, push or merge, confirm the PR is open, the thread unresolved and the head unchanged since you decided. Otherwise decide again.
 7. **Flake or caused?** PR-caused if the diff touches its path or it passes on base; otherwise check base history. A flake gets one rerun and a separate owned test-fix task, verified by repeated runs. Never mask it with retries, skips or quarantine, because the failure then ships.
 
-Required human reviews, compliance or change-management checks and deploy approvals are gates. Report them and never try to fix them, because only named people can clear them.
+Required human reviews, compliance or change-management checks and deploy approvals are gates. Report them; never try to fix them, because only named people can clear them.
 
 ## READY and MERGE
 
@@ -131,7 +131,7 @@ Required human reviews, compliance or change-management checks and deploy approv
 4. If trunk auto-deploys, schedule a deploy check at once or use the sweeper. Verify deployment and runtime signals before done, because a merge is not a working deploy.
 5. Retire the executor once its dispatch is `accepted`, its PR merged and verified, and it owns no other open PR or fix round: archive it (cloud) or rename it `[done] <name>` and close it.
 
-Merge stacks bottom-up, and run the post-merge checks before touching the next PR.
+Merge stacks bottom-up; run the post-merge checks before touching the next PR.
 
 ## Dispatch and acceptance
 
@@ -147,26 +147,26 @@ Mark `--state accepted` only after all three pass (`status.sh` demands a `ready.
 
 ## Event loop and sweep
 
-On each PR, child, hosted-run, backlog or user event: reconcile remote state, route to the task owner, update task and ledger, and report material changes. **No sleep-polling:** end the turn and resume on events, because a sleeping session misses events.
+On each PR, child, hosted-run, backlog or user event: reconcile remote state, route to the task owner, update task and ledger, and report material changes. **No sleep-polling:** end the turn and resume on events, because a sleeping session misses them.
 
 - Schedule your own next check, because the sweeper may be paused or down.
 - Notify owners of owed replies whatever their status says, because a status does not answer a reviewer.
 - Never message finished executors; archive them, because a message wakes an idle session.
 
-**Sweep** (graph: `workflows/coord-sweep.js`) at the start, at least every 15 minutes while work is active, and right after any resume or compaction:
+**Sweep** (`workflows/coord-sweep.js`) at the start, at least every 15 minutes while work is active, and right after any resume or compaction:
 
 1. Rediscover PRs and backlog. Pick up new ones; drop merged or closed ones.
 2. Reconcile owners of every PR. Give an ownerless one to the live session with most context, else adopt it; it moves to merge or a user-approved close.
 3. Check READY and MERGE. Merge what qualifies.
 4. Audit threads and bot summaries. Route ACTION rows and failing checks to the task owner, else a hosted agent.
-5. Dispatch unowned ready tasks. Escalate tasks stale over a day.
+5. Dispatch unowned ready tasks. Escalate tasks stale over a day. Propose each open workstream's next tasks.
 6. Run the memory check if heavy local work runs. Update the ledger mirror.
 
 **Progress** means changed failures, conclusions, review decisions, threads or merge state, not SHA movement. Rebasing unchanged failures is no progress. **Before done,** recheck evidence for every completed task, including earlier runs.
 
 ## Keep-alive and status
 
-Each session owns `.coordinator/status.json`, set by `scripts/status.sh` to `active`, `waiting`, `human-gate` or `done` (see the keep-alive reference). Set status at the start and before ending every turn. Never end a turn `active` without working, or use `waiting` or `human-gate` to dodge work, because the hook and sweeper trust the status.
+Each session owns `.coordinator/status.json`, set by `scripts/status.sh` to `active`, `waiting`, `human-gate` or `done` (keepalive.md). Set status at the start and before ending every turn. Never end a turn `active` without working, or use `waiting` or `human-gate` to dodge work, because the hook and sweeper trust the status.
 
 Report at once after any push, agent failure, conflict, CI failure, resolved blocker, READY or MERGE, merge, deploy change, new blocking task or required user action. Tool calls, internal messages and ledger edits are not visible updates. Sweeps report only changes.
 

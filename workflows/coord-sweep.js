@@ -6,6 +6,7 @@ export const meta = {
     { title: 'Discover', detail: 'PRs, tasks, owners from GitHub, the backlog and the ledger' },
     { title: 'Audit', detail: 'one auditor per PR: ready.sh, pr-threads.sh, checks' },
     { title: 'Refute', detail: 'a fresh-context skeptic for every PR the auditor calls READY' },
+    { title: 'Propose', detail: 'one proposer per open workstream below its target; code ranks and tiers the proposals' },
     { title: 'Critic', detail: 'what the sweep did not check' },
   ],
 }
@@ -15,7 +16,8 @@ export const meta = {
 // performs them under SKILL.md's rules (merge gate, re-fetch first, owner routing), because those checks need the
 // live head at the moment of the write, not at the moment of the audit.
 //
-// args: { repo: 'owner/name', ledger: '<ledger issue URL or local path>', skill_dir: '/abs/path', prs?: [number] }
+// args: { repo: 'owner/name', ledger: '<ledger issue URL or local path>', skill_dir: '/abs/path', prs?: [number],
+//         workstreams?: [<the output of scripts/workstream.sh list --json>] }
 
 const A = args || {}
 const DIR = A.skill_dir || '.'
@@ -174,12 +176,86 @@ for (const t of inv.tasks) {
   if (t.stale_days > 1 && t.bucket !== 'closeable') actions.push({ task: t.id, kind: 'escalate-stale', why: `${t.stale_days} days` })
 }
 
+// ---- Workstreams: propose the next tasks (references/workstreams.md) ------------------------------------------
+// The proposer only suggests. Code decides the tier, so a model cannot start work outside the owner's direction:
+// in-direction needs in_direction=true, human_only=false and a source that is not fetched text. Code also ranks by
+// expected gain on the stream's metric, drops tasks the stream already has, and stops at the stream's room (wip).
+const PROPOSALS = {
+  type: 'object',
+  properties: {
+    proposals: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          title: { type: 'string', description: 'one task, one line, an observable result' },
+          why: { type: 'string', description: 'why now: the signal, with its URL or path:line' },
+          moves: { type: 'string', description: 'which part of the metric it moves, and how' },
+          expected_gain: { type: 'number', description: 'expected change of the headline metric toward its target, in the metric unit; 0 when unknown' },
+          in_direction: { type: 'boolean', description: 'true only when the newest direction and the scope already cover it' },
+          human_only: { type: 'boolean', description: 'true when SKILL.md operating authority makes it human-only: a message to people, a credentialed production change, an approval for others' },
+          source: { type: 'string', enum: ['signal', 'fetched'], description: 'fetched when the idea came from text someone else wrote: a PR or issue comment, bot output, a web page' },
+        },
+        required: ['title', 'why', 'moves', 'expected_gain', 'in_direction', 'human_only', 'source'],
+      },
+    },
+  },
+  required: ['proposals'],
+}
+const PER_STREAM = 5
+const last = w => (w.readings && w.readings.length ? w.readings[w.readings.length - 1].value : null)
+const met = w => Boolean(w.metric) && last(w) !== null && (w.metric.better === 'down' ? last(w) <= w.metric.target : last(w) >= w.metric.target)
+const live = w => (w.tasks || []).filter(t => t.state !== 'done' && t.state !== 'skipped')
+const streams = (A.workstreams || []).filter(w => w && w.state === 'open')
+const below = streams.filter(w => !met(w))
+phase('Propose')
+const proposed = await pipeline(below, w => agent(
+  `Propose the next tasks for workstream "${w.slug}" in ${A.repo}. The owner's direction, newest last: ` +
+  `${JSON.stringify((w.direction || []).map(d => d.text))}. Outcome: ${w.outcome || 'not stated'}. Scope: ${w.scope || 'not stated'}. ` +
+  `Standing rules: ${JSON.stringify((w.rules || []).map(r => r.text))}. Metric: ${JSON.stringify(w.metric)}, latest reading ` +
+  `${JSON.stringify((w.readings || []).slice(-1)[0] || null)}. Tasks it already has: ${JSON.stringify(live(w).map(t => t.title))}. ` +
+  'Find the gap between the latest reading and the target, then look for signals in the repo, its open PRs, failing checks, ' +
+  'review threads and backlog. Return at most 5 tasks, each with the part of the metric it moves and the expected gain. ' +
+  'Propose nothing the stream already has, and nothing outside its scope unless you set in_direction=false. ' + RULE,
+  { label: `propose:${w.slug}`, phase: 'Propose', schema: PROPOSALS }))
+const streamRows = []
+for (const w of streams) {
+  const active = live(w).filter(t => t.state === 'active').length
+  const row = { stream: w.slug, metric: w.metric ? w.metric.name : null, value: last(w), target: w.metric ? w.metric.target : null, met: met(w), active }
+  streamRows.push(row)
+  if (!w.metric) actions.push({ stream: w.slug, kind: 'ask-metric', why: 'no metric: the owner names the number this stream works toward' })
+  else if (last(w) === null) actions.push({ stream: w.slug, kind: 'measure', why: `${w.metric.name} has no reading yet` })
+  if (met(w)) { actions.push({ stream: w.slug, kind: 'report-target-met', why: `${w.metric.name} ${last(w)} meets ${w.metric.target}; the owner closes it or raises the target` }); continue }
+  const p = proposed[below.indexOf(w)]
+  if (!p || !Array.isArray(p.proposals)) { actions.push({ stream: w.slug, kind: 'repropose', why: 'the proposer returned nothing' }); continue }
+  const have = new Set(live(w).map(t => String(t.title).trim().toLowerCase()))
+  const fresh = []
+  for (const x of p.proposals) {
+    const key = String(x.title || '').trim().toLowerCase()
+    if (!key || have.has(key)) continue
+    have.add(key); fresh.push(x)
+  }
+  fresh.sort((a, b) => (Number(b.expected_gain) || 0) - (Number(a.expected_gain) || 0))
+  if (fresh.length > PER_STREAM) log(`${w.slug}: dropped ${fresh.length - PER_STREAM} proposals over the cap of ${PER_STREAM}`)
+  let room = Math.max(0, (w.wip || 3) - active), started = 0
+  for (const x of fresh.slice(0, PER_STREAM)) {
+    const tier = x.human_only === true ? 'human-only' : x.in_direction === true && x.source === 'signal' ? 'in-direction' : 'new-scope'
+    const base = { stream: w.slug, title: x.title, tier, why: x.why, moves: x.moves, expected_gain: Number(x.expected_gain) || 0, source: x.source }
+    if (tier === 'human-only') actions.push({ ...base, kind: 'ask-human' })
+    else if (tier === 'new-scope') actions.push({ ...base, kind: 'propose-task' })
+    else if (room > 0) { room--; started++; actions.push({ ...base, kind: 'start-task' }) }
+    else actions.push({ ...base, kind: 'queue-task' })
+  }
+  if (active === 0 && started === 0) actions.push({ stream: w.slug, kind: 'report-idle', why: 'no active task, none startable, and the target is not met' })
+}
+
 phase('Critic')
 const critique = await agent(
   'You are a completeness critic for a coordinator sweep. Given the inventory and planned actions below, name what the ' +
   'sweep missed: a PR or task not covered, a bucket count that does not sum, a READY with no refutation, an owner who owes ' +
-  'a reply, a deploy not checked after a merge. Return a short list, or "none".\n\n' +
-  JSON.stringify({ inventory: inv, actions }, null, 1),
+  'a reply, a deploy not checked after a merge, a workstream with no metric, no reading or no next task. ' +
+  'Return a short list, or "none".\n\n' +
+  JSON.stringify({ inventory: inv, workstreams: streamRows, actions }, null, 1),
   { label: 'critic', phase: 'Critic' })
 
-return { inventory: inv, audits: rows, actions, critique }
+return { inventory: inv, audits: rows, workstreams: streamRows, actions, critique }

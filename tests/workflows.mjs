@@ -182,6 +182,53 @@ for (const f of files) {
     /Only a refutation of one specific finding/.test(dc.description || ''), 'sweep: the diff_complete description matches the prompt')
   t(rp.opts.schema.required.includes('diff_complete'), 'sweep: the refute schema requires diff_complete')
 
+  // Workstreams: the proposer suggests, code decides the tier, the rank and the room.
+  const ws = (slug, extra = {}) => ({ slug, state: 'open', direction: [{ text: 'old' }, { text: 'grow signups' }], outcome: '', scope: 'landing page',
+    wip: 2, metric: { name: 'rate', target: 5, better: 'up', unit: '%', parts: [] }, readings: [{ value: 3 }], rules: [], tasks: [], asks: [], ...extra })
+  const prop = (title, extra = {}) => ({ title, why: 'w', moves: 'm', expected_gain: 0, in_direction: true, human_only: false, source: 'signal', ...extra })
+  const streams6 = [
+    ws('grow', { tasks: [{ title: 'Running one', state: 'active' }, { title: 'Old done', state: 'done' }] }),
+    ws('met', { readings: [{ value: 2 }, { value: 6 }] }),
+    ws('down-met', { metric: { name: 'errors', target: 1, better: 'down', unit: '', parts: [] }, readings: [{ value: 0 }] }),
+    ws('nometric', { metric: null, readings: [] }),
+    ws('unread', { readings: [] }),
+    ws('paused', { state: 'paused' }),
+    ws('silent'),
+    ws('many', { wip: 9 }),
+  ]
+  const props6 = {
+    grow: { proposals: [prop('Small win', { expected_gain: 0.1 }), prop('Big win', { expected_gain: 2 }), prop('running ONE '),
+      prop('From a comment', { source: 'fetched', expected_gain: 9 }), prop('Email leads', { human_only: true }), prop('Pricing page', { in_direction: false })] },
+    nometric: { proposals: [prop('Anything')] },
+    unread: { proposals: [] },
+    silent: null,
+    many: { proposals: [1, 2, 3, 4, 5, 6, 7].map(n => prop(`Task ${n}`, { expected_gain: n })) },
+  }
+  const r6 = await run('coord-sweep.js', { repo: 'o/r', workstreams: streams6 }, label => label === 'discover' ? { prs: [], tasks: [] }
+    : label.startsWith('propose:') ? props6[label.slice(8)] : 'none')
+  const act6 = (stream, kind) => r6.out.actions.filter(a => a.stream === stream && (!kind || a.kind === kind))
+  const titles6 = (stream, kind) => act6(stream, kind).map(a => a.title).join('|')
+  t(titles6('grow', 'start-task') === 'Big win', 'sweep: an in-direction proposal starts while the stream has room, highest expected gain first', titles6('grow', 'start-task'))
+  t(titles6('grow', 'queue-task') === 'Small win', 'sweep: an in-direction proposal over the room is queued, not started', titles6('grow', 'queue-task'))
+  t(!act6('grow').some(a => /running one/i.test(a.title || '')), 'sweep: a proposal the stream already has is dropped, whatever its case or spacing')
+  t(titles6('grow', 'propose-task') === 'From a comment|Pricing page', 'sweep: fetched text and work outside the direction wait for the owner', titles6('grow', 'propose-task'))
+  t(act6('grow', 'propose-task')[0].tier === 'new-scope' && !act6('grow', 'start-task').some(a => a.source === 'fetched'), 'sweep: a proposal from fetched text never starts by itself, even with the highest gain')
+  t(titles6('grow', 'ask-human') === 'Email leads', 'sweep: a human-only proposal is an ask, never a start')
+  t(act6('met', 'report-target-met').length === 1 && act6('met').length === 1, 'sweep: a stream at its target is reported, and nothing is proposed for it')
+  t(act6('down-met', 'report-target-met').length === 1, 'sweep: a lower-is-better metric is met at or below its target')
+  t(!r6.calls.some(c => ['propose:met', 'propose:down-met', 'propose:paused'].includes(c.opts.label)), 'sweep: no proposer runs for a met or a paused stream')
+  t(act6('paused').length === 0, 'sweep: a paused stream gets no action')
+  t(act6('nometric', 'ask-metric').length === 1 && titles6('nometric', 'start-task') === 'Anything', 'sweep: a stream with no metric asks for one and still works')
+  t(act6('unread', 'measure').length === 1 && act6('unread', 'report-idle').length === 1, 'sweep: a stream with no reading is measured, and an empty proposal list reports it idle')
+  t(act6('silent', 'repropose').length === 1, 'sweep: a proposer that returns nothing is run again, not read as nothing to do')
+  t(act6('many').length === 5 && titles6('many', 'start-task') === 'Task 7|Task 6|Task 5|Task 4|Task 3', 'sweep: at most five proposals per stream per sweep, the highest gains kept', titles6('many'))
+  t(r6.logs.some(l => /many: dropped 2 proposals/.test(l)), 'sweep: proposals dropped by the cap are logged')
+  t(r6.out.workstreams.length === 7 && r6.out.workstreams.find(w => w.stream === 'grow').active === 1, 'sweep: the result lists every open stream with its metric and active count')
+  const pp = r6.calls.find(c => c.opts.label === 'propose:grow')
+  t(/grow signups/.test(pp.prompt) && /Read only/.test(pp.prompt) && pp.opts.schema.required.includes('proposals'), 'sweep: the proposer gets the direction, the read-only rule and a schema')
+  const crit6 = r6.calls.find(c => c.opts.label === 'critic')
+  t(/"workstreams"/.test(crit6.prompt), 'sweep: the critic sees the workstreams')
+
   const dead = await run('coord-sweep.js', { repo: 'o/r' }, () => null)
   t(dead.out.error === 'discover failed' && dead.calls.length === 1, 'sweep: a failed discover stops the graph')
 }
