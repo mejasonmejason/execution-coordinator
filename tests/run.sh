@@ -1011,6 +1011,14 @@ fixtures; echo '[]' > "$STUB_DIR/files.json"
 STUB_PRVIEW=1 g "gh pr merge 7 -R o/r --squash --body 'x y'" "$R"; t $? 0 "gate: number plus -R resolved via gh pr view"
 g 'COORD_READY_OVERRIDE="check misread, verified green" gh pr merge https://github.com/o/r/pull/1 --squash' "$R"; t $? 0 "gate: override allowed"
 grep -q "check misread, verified green" "$R/.coordinator/overrides.log"; t $? 0 "gate: override logged"
+# --admin skips required checks and reviews, so neither READY nor an override clears it.
+n_ov=$(wc -l < "$R/.coordinator/overrides.log")
+g "gh pr merge $U --squash --admin" "$R"; t $? 2 "gate: --admin is refused on a READY PR"
+has "$(cat "$BIN/gate.err")" "bypasses branch protection" "gate: --admin refusal names the reason"
+g "gh pr merge $U --squash --admin=true" "$R"; t $? 2 "gate: --admin=true is refused"
+g "COORD_READY_OVERRIDE=\"verified\" gh pr merge $U --squash --admin" "$R"; t $? 2 "gate: an override does not allow --admin"
+t "$(wc -l < "$R/.coordinator/overrides.log")" "$n_ov" "gate: a refused --admin override is not logged"
+g "gh pr merge $U --squash --body --admin" "$R"; t $? 0 "gate: --admin as the value of --body does not block"
 # Issue #3: a synced install drops the execute bits (every file 0644). ready.sh and the gate must still run.
 NX=$(mktemp -d); cp -r "$S/scripts" "$S/hooks" "$S/SKILL.md" "$NX/"; find "$NX" -type f -exec chmod 644 {} +
 fixtures; echo '[]' > "$STUB_DIR/files.json"

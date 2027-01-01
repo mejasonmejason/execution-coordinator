@@ -50,7 +50,7 @@ The gate reads command text; it does not parse a shell. It over-blocks: any unqu
 
 A gate that never finished has checked nothing. The install in `references/keepalive.md` sets `"onFailure": "block"`, so a gate that cannot start, crashes or times out blocks the merge (Claude Code v2.1.295 or later, Codex 0.173.0 or later). On an older version, or with an install that lacks the field, a `hook failed` notice or a timeout means the merge was not checked: run `scripts/ready.sh` yourself and read its exit code first. `merge blocked: no copy of the execution-coordinator skill was found` means the gate has nothing to run: install the skill, never merge by another path.
 
-Never override `BLOCK human approval` (see What `scripts/ready.sh` checks). Override only a blocker you have verified is wrong; an unreadable result (exit 3) is missing evidence, so fix its cause, or retry later if it is transient, instead: prefix the command with `COORD_READY_OVERRIDE="<reason>"`. The override is logged in `.coordinator/overrides.log`. Disclose it in your next report, because an undisclosed override hides a skipped gate.
+The gate refuses `gh pr merge --admin`, even with an override, because it skips required checks and reviews. Never override `BLOCK human approval` (see What `scripts/ready.sh` checks). Override only a blocker you have verified is wrong; an unreadable result (exit 3) is missing evidence, so fix its cause, or retry later if it is transient, instead: prefix the command with `COORD_READY_OVERRIDE="<reason>"`. The override is logged in `.coordinator/overrides.log`. Disclose it in your next report, because an undisclosed override hides a skipped gate.
 
 ## Get reviews
 
