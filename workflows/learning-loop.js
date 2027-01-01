@@ -1,7 +1,7 @@
 export const meta = {
   name: 'coord-learning-loop',
   description: 'Daily learning loop: sweep external and internal sources, verify each finding, propose skill changes',
-  whenToUse: 'Run once a day from the learning-loop scheduled task (references/automations.md A7), or on request.',
+  whenToUse: 'Run once a day from the learning-loop scheduled task (references/learning-loop.md), or on request.',
   phases: [
     { title: 'Sweep', detail: 'one scout per source, in parallel' },
     { title: 'Verify', detail: 'a skeptic per source batch tries to refute each finding' },
@@ -484,7 +484,7 @@ if (triggerHealth !== 'ok') {
 
 phase('Propose')
 const report = kept.length === 0 ? null : await agent(
-  `You write the daily learning report for the execution-coordinator skill (${DIR}). Read SKILL.md, references/automations.md ` +
+  `You write the daily learning report for the execution-coordinator skill (${DIR}). Read SKILL.md, references/automations.md, references/learning-loop.md ` +
   'and references/lessons.md. From the verified findings below, produce: a headline; what we learned (most important first); ' +
   'concrete proposals, each small enough for one PR, with files, evidence, risk and the test that proves it; and 3 to 6 ' +
   'portable lessons any agent setup could apply. Rank by impact on coordination quality, not novelty. Prefer turning a ' +

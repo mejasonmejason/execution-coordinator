@@ -123,7 +123,7 @@ Run one sweeper per project; it acts as the project's one logical owner. In a cl
 # Codex: same line with  codex exec --sandbox workspace-write -c sandbox_workspace_write.network_access=true "Use \$execution-coordinator ..."
 ```
 
-Other headless CLIs work too. Record every schedule in the ledger, and remove it when the project closes.
+Nobody reads that log: the owner hears from the project through the brief (A5 in the automations reference). Other headless CLIs work too. Record every schedule in the ledger, and remove it when the project closes.
 
 ## Install the hooks
 
@@ -220,7 +220,7 @@ A replacement takes the same name plus ` v2`, ` v3`, and so on. The highest vers
 
 Any one of these turns keep-alive off:
 
-- Set the status to `done`.
+- Set the status to `done` (refused while a workstream is open: pause or close it first).
 - `export COORD_KEEPALIVE=0` (Stop hook only).
 - `export COORD_SESSION_START=0` (SessionStart hook only).
 - Remove the sweeper schedule.

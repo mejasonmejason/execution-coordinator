@@ -40,7 +40,7 @@ Open one when the owner gives direction for an area ("grow signups", "keep the d
 W=<path to this skill>/scripts/workstream.sh
 bash "$W" new signups "Get more signups from the landing page" --scope "web/landing/**" --wip 3
 bash "$W" steer signups "Mobile first; desktop can wait"
-bash "$W" rule signups "Merge copy changes without asking"
+bash "$W" rule signups "Copy changes may start without asking"
 ```
 
 A request for one task is still one task. Do not open a stream for it.
@@ -97,7 +97,7 @@ The brief is how the owner hears from a stream. It is automation A5 in automatio
 
 - **Morning brief,** once each working day: `workstream.sh brief`. Per stream: the metric and its change, what finished, what started without asking and why, what needs the owner.
 - **Check-in,** every few hours while a stream is open: `workstream.sh brief --since <time of the last brief>`. It prints only what is new. When it prints nothing, send nothing.
-- **Interrupt** between briefs only for something that cannot wait for the next one: a broken trunk or production, a deadline inside the window, or a case a standing rule names. Everything else waits for the brief.
+- **Interrupt** between briefs only for something that cannot wait for the next one: a broken trunk or production, a deadline inside the window, or a case a standing rule names. Everything else waits for the brief. This governs messages that reach the owner elsewhere (push, email). SKILL.md's "report at once" is about the coordinator's own session, where a report interrupts nobody.
 
 Write it for a phone:
 
