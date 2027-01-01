@@ -32,9 +32,9 @@ It blocks on:
 - a required check that is failing, missing or pending (`--allow-pending` permits pending);
 - a latest review that requests changes;
 - owed or unsent replies, or an audit it cannot read;
-- changed files outside the owned `--paths`.
+- changed files outside the owned `--paths`. A rename counts with both its old and its new path.
 
-Branch protection and rulesets supply the required checks. If that list is unreadable, the script warns and counts every reported check as required.
+Branch protection and rulesets supply the required checks. If no list names a check, or the rulesets cannot be read, the script warns and counts every reported check as required. Unreadable check runs, commit statuses, reviews or file lists exit 3, which is never READY.
 
 It warns on failing non-required checks, deleted tests, changed CI, test or lint config, a head that does not descend from the dispatch base, and a Claude Approvals run that ended neutral.
 

@@ -73,10 +73,15 @@ write() {
   lock || return 1
   tmp=$(mktemp "$dir/.status.XXXXXX") || { tmp=""; unlock; return 1; }
   local rc=0; current | jq "$@" > "$tmp" 2> "$tmp.err" || rc=$?
-  if [ "$rc" -eq 0 ]; then mv "$tmp" "$file" || { echo "status.sh: could not replace $file" >&2; rc=2; }; else sed 's/^jq: error (at [^)]*): /status.sh: /' "$tmp.err" >&2; fi
+  if [ "$rc" -eq 0 ] && [ ! -s "$tmp" ]; then damaged; rc=2   # jq reads an empty file as no input: no output, exit 0
+  elif [ "$rc" -eq 0 ]; then mv "$tmp" "$file" || { echo "status.sh: could not replace $file" >&2; rc=2; }; else sed 's/^jq: error (at [^)]*): /status.sh: /' "$tmp.err" >&2; fi
   rm -f "$tmp" "$tmp.err"; tmp=""; unlock
   case "$rc" in 0) return 0;; 10) return 5;; *) return 2;; esac
 }
+damaged() { echo "status.sh: $file is empty or damaged, so nothing was written. Look at it, restore it from the ledger or delete it, then retry" >&2; }
+case "${1:-}" in set|dispatch)
+  if [ -f "$file" ] && ! jq -es 'length == 1 and (.[0] | type == "object")' "$file" >/dev/null 2>&1; then damaged; exit 2; fi;;
+esac
 need() { [ "$1" -ge 2 ] || { echo "status.sh: $2 needs a value" >&2; exit 2; }; }
 
 case "${1:-}" in
