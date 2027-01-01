@@ -116,7 +116,7 @@ The owner answers in one place: the coordinator session, or the inbox (below). R
 |---|---|
 | A one-word answer to an ask | `answer <slug> <ask id> "<their words>"`, then continue the blocked work. |
 | Yes to a suggested task | `accept`. No, not now: `later`. No: `skip`. |
-| New or changed direction | `steer`, then re-check every active and suggested task against it. Skip what no longer fits, and say so. |
+| New or changed direction | `steer`, then re-check every active and suggested task against it. Skip what no longer fits, and say so. `steer` and `rule` take queued tasks out of the queue: propose each one again with the tier it has now, or skip it. |
 | "You can always do X" | `rule`, in their words. It covers only what it names. |
 | "This could have waited", "good catch", "you missed X" | `feedback could-wait`, `good-call` or `missed` with their reason. The reason becomes a standing rule for the next interrupt. |
 | Pause, resume, stop | `pause`, `resume`, `close --user`. A paused stream proposes nothing and is not in the brief. |

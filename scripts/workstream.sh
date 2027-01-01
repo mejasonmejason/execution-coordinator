@@ -30,6 +30,7 @@
 # - A task from fetched text (--source fetched) never starts by itself: in-direction becomes new-scope.
 # - in-direction starts at once while the stream has room (--wip, default 3); over that it is queued and starts when
 #   a task finishes. new-scope and human-only wait for `accept`.
+# - steer and rule take queued tasks out of the queue: each is proposed again (re-tiered) before it can start.
 # - A stream is not finished because its tasks ran out. `close` needs the metric target met, or --user.
 # - Readings belong to their metric: a changed metric definition archives them; a changed target keeps them.
 # - Every change is one atomic file replace. One coordinator owns a project's streams, so there is no lock.
@@ -51,7 +52,9 @@ NEEDS='def needs: . as $w
   | [ (.asks[] | select(.answer == null) | {rank: 0, kind: "ask", id, text, at, options}),
       (.tasks[] | select(.state == "suggested") | {rank: (if .tier == "human-only" then 1 else 2 end), kind: .tier, id, text: .title, at, why, moves}) ]
   | map(. + {stream: $w.slug});'
-MET='def met: . as $w | (.readings | last) as $r
+# show rounds for display only; stored readings and the target check keep full precision.
+MET='def show: if type == "number" then (. * 1000000000 | round / 1000000000) else . end;
+  def met: . as $w | (.readings | last) as $r
   | if .metric == null or $r == null then false
     elif .metric.better == "down" then $r.value <= .metric.target else $r.value >= .metric.target end;'
 
@@ -131,8 +134,12 @@ case "$cmd" in
   steer|rule)
     load "${1:-}"; text="${2:-}"; [ -n "$text" ] || die "$cmd needs text"
     key=direction; [ "$cmd" = rule ] && key=rules
-    save ".$key += [{at: \$now, text: \$t}]" --arg t "$text"
+    # A queued task was cleared to start under the old direction and rules. It must be checked again before it
+    # starts, so it leaves the queue until it is proposed again (which re-tiers it) or the owner accepts it.
+    held=$(jq '[.tasks[] | select(.state == "later" and .held_by == "wip")] | length' "$file")
+    save ".$key += [{at: \$now, text: \$t}] | (.tasks[] | select(.state == \"later\" and .held_by == \"wip\")) |= (.held_by = \"recheck\")" --arg t "$text"
     echo "workstream $1: $cmd recorded"
+    if [ "$held" -gt 0 ]; then echo "workstream $1: $held queued task(s) held. Check each against the new $cmd, then propose it again or skip it: $(jq -r '[.tasks[] | select(.held_by == "recheck") | .id] | join(", ")' "$file")"; fi
     ;;
   metric)
     load "${1:-}"; slug="$1"; shift
@@ -187,13 +194,13 @@ case "$cmd" in
       missing=$(jq -r --argjson p "$parts" '[.metric.parts[].name | select(. as $n | $p | has($n) | not)] | join(", ")' "$file")
       [ "$(jq '.metric.parts | length' "$file")" -gt 0 ] || die "this metric has no parts, so give the value" 1
       [ -z "$missing" ] || die "the composed value needs every part; missing: $missing" 1
-      value=$(jq --argjson p "$parts" '([.metric.parts[] | .weight * $p[.name]] | add) / ([.metric.parts[].weight] | add) | . * 1000 | round / 1000' "$file")
+      value=$(jq --argjson p "$parts" '([.metric.parts[] | .weight * $p[.name]] | add) / ([.metric.parts[].weight] | add)' "$file")
     fi
     [[ "$value" =~ $num ]] || die "measure needs a number, or - with every --part"
     save '.readings += [{at: $now, value: $v, parts: $p, note: $note}]' --argjson v "$value" --argjson p "$parts" --arg note "$note"
     jq -r "$MET"'.metric as $m | (.readings | .[-1].value) as $v | (.readings | if length > 1 then .[-2].value else null end) as $prev
-      | "workstream \(.slug): \($m.name) \($v)\($m.unit) of target \($m.target)\($m.unit)"
-        + (if $prev == null then "" else " (was \($prev))" end) + (if met then ". Target met." else "" end)' "$file"
+      | "workstream \(.slug): \($m.name) \($v | show)\($m.unit) of target \($m.target)\($m.unit)"
+        + (if $prev == null then "" else " (was \($prev | show))" end) + (if met then ". Target met." else "" end)' "$file"
     ;;
   propose)
     load "${1:-}"; slug="$1"; title="${2:-}"; shift 2 || true
@@ -212,12 +219,30 @@ case "$cmd" in
     case "$tier" in in-direction|new-scope|human-only) ;; *) die "--tier must be in-direction, new-scope or human-only";; esac
     case "$source" in signal|user|fetched) ;; *) die "--source must be signal, user or fetched";; esac
     dup=$(jq -r --arg t "$title" 'def norm: ascii_downcase | gsub("^\\s+|\\s+$"; ""); [.tasks[] | select((.state == "done" or .state == "skipped" | not) and (.title | norm) == ($t | norm))] | first | .id // empty' "$file")
-    if [ -n "$dup" ]; then echo "duplicate of $dup; nothing added"; exit 0; fi
+    recheck=""
+    if [ -n "$dup" ]; then
+      [ "$(jq -r --arg id "$dup" '.tasks[] | select(.id == $id) | .held_by // ""' "$file")" = recheck ] || { echo "duplicate of $dup; nothing added"; exit 0; }
+      recheck="$dup"
+    fi
     note=""
     if [ "$source" = fetched ] && [ "$tier" = in-direction ]; then tier=new-scope; note=" (from fetched text, so it waits for the owner)"; fi
     state=suggested; held=""
     if [ "$tier" = in-direction ]; then
       if [ "$(jq '([.tasks[] | select(.state == "active")] | length) < .wip' "$file")" = true ]; then state=active; else state=later; held=wip; fi
+    fi
+    if [ -n "$recheck" ]; then
+      # Proposed again after a change of direction or rules: the tier given now replaces the old clearance.
+      save '(.tasks[] | select(.id == $id)) |= (.tier = $tier | .source = $source | .state = $state | .rechecked_at = $now
+          | (if $why != "" then .why = $why else . end) | (if $moves != "" then .moves = $moves else . end) | del(.held_by)
+          | (if $state == "active" then .started_at = $now | .self_started = true else . end)
+          | (if $held != "" then .held_by = $held else . end))' \
+        --arg id "$recheck" --arg tier "$tier" --arg source "$source" --arg why "$why" --arg moves "$moves" --arg state "$state" --arg held "$held"
+      case "$state" in
+        active) echo "started $recheck: checked again and still inside the direction";;
+        later) echo "queued $recheck: checked again and still inside the direction; the stream is at its limit";;
+        *) echo "suggested $recheck ($tier)$note: checked again; it now waits for the owner's accept";;
+      esac
+      exit 0
     fi
     save '.seq += 1 | .tasks += [({id: "t\(.seq)", title: $title, tier: $tier, source: $source, why: $why, moves: $moves, state: $state, at: $now}
         + (if $state == "active" then {started_at: $now, self_started: true} else {} end)
@@ -329,7 +354,7 @@ case "$cmd" in
     if [ "${1:-}" = --json ]; then all | jq -s .; exit 0; fi
     all | jq -r "$MET"'[.slug, .state, ([.tasks[] | select(.state == "active")] | length | tostring) + "/" + (.wip | tostring) + " active",
       ([.tasks[] | select(.state == "suggested")] | length | tostring) + " suggested",
-      (if .metric == null then "no metric" else "\(.metric.name) \((.readings | last | .value) // "?") of \(.metric.target)" + (if met then " met" else "" end) end),
+      (if .metric == null then "no metric" else "\(.metric.name) \((.readings | last | .value | show) // "?") of \(.metric.target)" + (if met then " met" else "" end) end),
       (.direction | last | .text)] | @tsv'
     ;;
   brief)
@@ -338,7 +363,9 @@ case "$cmd" in
       case "$1" in --since) need $# "$1"; since="$2"; shift 2;; --json) json=1; shift;; *) die "unknown flag $1";; esac
     done
     out=$(all | jq -s --arg since "$since" "$MET $NEEDS"'
-      def new: $since == "" or . > $since;
+      # Inclusive: the clock has whole seconds, so an event in the same second as the last brief may not have been in
+      # it. Repeating one line is better than never reporting an ask.
+      def new: $since == "" or . >= $since;
       [ .[] | select(.state == "open") | . as $w
         | { stream: .slug, direction: (.direction | last | .text),
             metric: (if .metric == null then null else {name: .metric.name, unit: .metric.unit, target: .metric.target,
@@ -351,12 +378,12 @@ case "$cmd" in
             measured: ((.readings | last | .at // "") | . != "" and new) }
         | select($since == "" or (.done + .started + .needs_you | length) > 0 or .measured) ]')
     if [ "$json" = 1 ]; then echo "$out"; exit 0; fi
-    jq -r '.[] |
+    jq -r "$MET"'.[] |
       "## \(.stream): \(.direction)",
       (if .metric == null then "Metric: none set. Ask the owner for one."
        elif .metric.now == null then "Metric: \(.metric.name), target \(.metric.target)\(.metric.unit), not measured yet."
-       else "Metric: \(.metric.name) \(.metric.now)\(.metric.unit) of \(.metric.target)\(.metric.unit)"
-         + (if .metric.was == null then "" else " (was \(.metric.was))" end) + (if .metric.met then ". Target met." else "" end) end),
+       else "Metric: \(.metric.name) \(.metric.now | show)\(.metric.unit) of \(.metric.target)\(.metric.unit)"
+         + (if .metric.was == null then "" else " (was \(.metric.was | show))" end) + (if .metric.met then ". Target met." else "" end) end),
       (.done[] | "Done: \(.id) \(.title). \(.result)"),
       (.started[] | "Started without asking: \(.id) \(.title)" + (if .why != "" then ". Why: \(.why)" else "" end)),
       (.doing[] | "Doing: \(.id) \(.title)"),

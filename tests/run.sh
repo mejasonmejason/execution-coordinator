@@ -1485,6 +1485,26 @@ has "$(w import <<<"$snap2")" "unchanged lat" "ws: importing an identical snapsh
 w propose lat "Compress the hero image" --tier in-direction >/dev/null
 has "$(w import <<<"$snap2")" "kept lat: the local copy is newer or as new" "ws: a snapshot from the same second never overwrites a local change"
 t "$(jq -r '[.seq, (.tasks | length)] | join(",")' "$WS/.coordinator/workstreams/lat.json")" "1,1" "ws: the task and its id survive a same-second import"
+# PR #120 second review: queued tasks after a steer, the check-in boundary, composed precision.
+w new q "Improve the site" --wip 1 >/dev/null
+w propose q "Fix mobile nav" --tier in-direction >/dev/null; w propose q "Redesign desktop header" --tier in-direction >/dev/null
+has "$(w steer q "Mobile only; do not change desktop")" "1 queued task(s) held" "ws: a steer takes queued tasks out of the queue"
+hasnt "$(w done q t1 "PR o/r#20 merged")" "started t2" "ws: a task queued under the old direction does not start after a steer"
+t "$(jq -r '.tasks[1] | [.state, .held_by] | join(",")' "$WS/.coordinator/workstreams/q.json")" "later,recheck" "ws: the held task waits for a re-check"
+has "$(w propose q "redesign desktop header" --tier new-scope)" "suggested t2 (new-scope): checked again" "ws: proposing a held task again re-tiers it"
+w propose q "Fix mobile footer" --tier in-direction >/dev/null; w propose q "Fix mobile search" --tier in-direction >/dev/null
+has "$(w rule q "Never touch search without asking")" "held" "ws: a new standing rule also holds queued tasks"
+has "$(w propose q "Fix mobile search" --tier in-direction)" "queued t4: checked again" "ws: a held task that still fits goes back to the queue"
+has "$(w done q t3 "PR o/r#21 merged")" "started t4" "ws: a re-checked task starts when there is room"
+NOW=2027-01-05T10:01:00Z; w ask q "Ship on Friday?" >/dev/null
+has "$(w brief --since 2027-01-05T10:01:00Z)" "Ship on Friday?" "ws: an ask in the same second as the last brief is in the next check-in"
+w new err "Keep errors rare" >/dev/null; w metric err --name error-rate --target 0.0001 --better down --part api:1 --part web:1 >/dev/null
+out=$(w measure err - --part api=0.0004 --part web=0.0004)
+hasnt "$out" "Target met" "ws: a composed value is not rounded into meeting its target"
+t "$(jq '.readings[0].value' "$WS/.coordinator/workstreams/err.json")" 0.0004 "ws: a composed reading keeps its precision"
+t "$(w close err >/dev/null; echo $?)" 1 "ws: a stream four times over its target cannot close"
+w metric err --name third --target 1 --part a:1 --part b:1 --part c:1 >/dev/null
+has "$(w measure err - --part a=0.1 --part b=0.1 --part c=0.1)" "third 0.1 of target 1" "ws: float noise is rounded for display only"
 unset NOW; rm -rf "$WS" "$WS2"
 
 # ---- workflow graphs: offline dry runs ------------------------------------------------------------------------
