@@ -37,7 +37,8 @@
 # - A metric that is set, its target included, changes only with --user. The script records the words; it cannot
 #   check who said them.
 # - Every command that writes holds .coordinator/workstreams/.lock from its first read to its last write, and each
-#   change is one atomic file replace. COORD_LOCK_TRIES sets the wait in 0.1s tries (default 100).
+#   change is one atomic file replace. COORD_LOCK_TRIES sets the wait in 0.1s tries (default 300). A writer that
+#   gives up exits 1 and has changed nothing.
 # COORD_NOW (an ISO time) replaces the clock, for tests.
 # Exit: 0 ok, 1 refused by a rule, 2 usage.
 set -euo pipefail
@@ -107,7 +108,7 @@ lock() {
   local i=0
   [ -w "$dir" ] || die "cannot lock: $dir is not writable" 1
   until mkdir "$dir/.lock" 2>/dev/null; do
-    i=$((i + 1)); [ "$i" -lt "${COORD_LOCK_TRIES:-100}" ] || die "$dir/.lock is still held (a stopped process may have left it); if no workstream.sh is running, remove it (rmdir) and retry" 1
+    i=$((i + 1)); [ "$i" -lt "${COORD_LOCK_TRIES:-300}" ] || die "$dir/.lock is still held (a stopped process may have left it); if no workstream.sh is running, remove it (rmdir) and retry" 1
     sleep 0.1
   done
   locked=1

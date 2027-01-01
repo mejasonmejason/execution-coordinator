@@ -1507,12 +1507,13 @@ w metric err --name third --target 1 --part a:1 --part b:1 --part c:1 --user "sw
 has "$(w measure err - --part a=0.1 --part b=0.1 --part c=0.1)" "third 0.1 of target 1" "ws: float noise is rounded for display only"
 # Bugs found after PR #120 merged. Each case failed on that release.
 NOW=2027-01-06T08:00:00Z; w new par "Parallel writers" --wip 50 >/dev/null
-( for i in $(seq 1 20); do w propose par "task $i" --tier in-direction >/dev/null & done; wait )
+said=$( (for i in $(seq 1 20); do COORD_LOCK_TRIES=900 w propose par "task $i" --tier in-direction & done; wait) | grep -c '^started ')
+t "$said" 20 "ws: 20 writers at once all get their turn"
 t "$(jq -r '[.seq, (.tasks | length), ([.tasks[].id] | unique | length)] | join(",")' "$WS/.coordinator/workstreams/par.json")" "20,20,20" "ws: 20 writers at once lose no task and share no id"
 t "$(ls -A "$WS/.coordinator/workstreams" | grep -vc '[.]json$')" 0 "ws: no lock or temp file is left behind"
 mkdir "$WS/.coordinator/workstreams/.lock"
 out=$(COORD_LOCK_TRIES=0 w steer par "x"); rc=$?
-t "$rc" 1 "ws: a held lock refuses the write"; has "$out" "still held" "ws: the refusal names the lock"
+t "$rc" 1 "ws: a held lock refuses the write"; t "$(jq '.direction | length' "$WS/.coordinator/workstreams/par.json")" 1 "ws: a refused write changes nothing"; has "$out" "still held" "ws: the refusal names the lock"
 t "$(COORD_LOCK_TRIES=0 w brief >/dev/null; echo $?)" 0 "ws: reading needs no lock"
 t "$(ls -d "$WS/.coordinator/workstreams/.lock" | wc -l | tr -d ' ')" 1 "ws: a refused writer leaves the other writer's lock alone"
 rmdir "$WS/.coordinator/workstreams/.lock"
