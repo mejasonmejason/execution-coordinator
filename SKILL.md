@@ -10,11 +10,11 @@ Own delivery: kick off → plan → dispatch → drive to MERGE → deploy and v
 
 **Required reading.** Read each reference at its named moment; detail is not repeated here:
 
-- At kickoff, on every resume, and before changing this skill, its scripts or hooks: [keepalive.md](references/keepalive.md), [lessons.md](references/lessons.md), [automations.md](references/automations.md) and [workstreams.md](references/workstreams.md).
+- At kickoff, on every resume, and before changing this skill, scripts or hooks: [keepalive.md](references/keepalive.md), [lessons.md](references/lessons.md), [automations.md](references/automations.md) and [workstreams.md](references/workstreams.md).
 - Before work from a Claude Code cloud session, drive Codex or call `send_message`: [cloud-and-codex.md](references/cloud-and-codex.md).
 - Before you discover PRs, message a task owner, refute a finding, run a feedback procedure, audit comments or reply: [pr-inventory-and-feedback.md](references/pr-inventory-and-feedback.md).
 - Before any dispatch (repeated units above all), placement choice, test change, acceptance review, test plan, running an installer or other downloaded code, or any validation or verification: [delegation-and-validation.md](references/delegation-and-validation.md).
-- Before `ready.sh` or the merge gate, chase reviews, push or merge a stack, handle a queue failure, or touch the next PR after a merge: [merging.md](references/merging.md).
+- Before you run `ready.sh` or the merge gate, chase reviews, push or merge a stack, handle a queue failure, or touch the next PR after a merge: [merging.md](references/merging.md).
 
 ## Operating model
 
@@ -131,7 +131,7 @@ Required human reviews, compliance or change-management checks and deploy approv
 4. If trunk auto-deploys, schedule a deploy check at once or use the sweeper. Verify deployment and runtime signals before done, because a merge is not a working deploy.
 5. Retire the executor once its dispatch is `accepted`, its PR merged and verified, and it owns no other open PR or fix round: archive it (cloud) or rename it `[done] <name>` and close it.
 
-Merge stacks bottom-up; run the post-merge checks before touching the next PR.
+Merge stacks bottom-up, and run the post-merge checks before touching the next PR.
 
 ## Dispatch and acceptance
 
@@ -159,7 +159,7 @@ On each PR, child, hosted-run, backlog or user event: reconcile remote state, ro
 2. Reconcile owners of every PR. Give an ownerless one to the live session with most context, else adopt it; it moves to merge or a user-approved close.
 3. Check READY and MERGE. Merge what qualifies.
 4. Audit threads and bot summaries. Route ACTION rows and failing checks to the task owner, else a hosted agent.
-5. Dispatch unowned ready tasks. Escalate tasks stale over a day. Propose each open workstream's next tasks.
+5. Dispatch unowned ready tasks. Escalate tasks stale over a day. Propose each workstream's next tasks.
 6. Run the memory check if heavy local work runs. Update the ledger mirror.
 
 **Progress** means changed failures, conclusions, review decisions, threads or merge state, not SHA movement. Rebasing unchanged failures is no progress. **Before done,** recheck evidence for every completed task, including earlier runs.
