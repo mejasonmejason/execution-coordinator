@@ -680,6 +680,15 @@ t "$(sj '.dispatches.bw.note // "none"')" none "lock: nothing written while lock
 COORD_LOCK_TRIES=3 "$ready" --key bw >/dev/null 2>&1; t $? 3 "lock: ready.sh --key exits 3 when it cannot record the verdict"
 [ -d "$R/.coordinator/.lock" ]; t $? 0 "lock: a writer never removes a lock it did not take"
 rmdir "$R/.coordinator/.lock"
+# The Rust coreutils mkdir can report success on a folder another process just made. This stub always does, so a lock
+# that trusts mkdir lets a second writer in (#121).
+FM=$(mktemp -d); printf '#!/bin/sh\n/bin/mkdir "$@" 2>/dev/null\nexit 0\n' > "$FM/mkdir"; chmod +x "$FM/mkdir"
+: > "$R/.coordinator/.lock"
+t "$(cd "$R" && PATH="$FM:$PATH" COORD_LOCK_TRIES=0 bash "$st" set active "second writer" >/dev/null 2>&1; echo $?)" 1 "lock: status.sh does not trust mkdir for its lock"
+[ -f "$R/.coordinator/.lock" ]; t $? 0 "lock: the holder's lock file is still there"
+rm -f "$R/.coordinator/.lock"
+t "$(grep -c 'mkdir "$dir/.lock"' "$S/scripts/ready.sh" "$S/scripts/status.sh" "$S/scripts/workstream.sh" | awk -F: '{n+=$2} END {print n}')" 0 "lock: no script locks with mkdir"
+t "$(grep -hc '^  until (set -C; : > "$dir/.lock") 2>/dev/null; do$' "$S/scripts/ready.sh" "$S/scripts/status.sh" "$S/scripts/workstream.sh" | paste -sd, -)" "1,1,1" "lock: all three scripts take the lock the same way"
 COORD_LOCK_TRIES=0 "$st" dispatch bw --note y >/dev/null 2>&1; t $? 0 "lock: COORD_LOCK_TRIES=0 makes one try and takes a free lock"
 t "$(sj .dispatches.bw.note)" y "lock: the write lands once the lock is removed"
 # Review of v11.2: a failed final rename must not report success, and READY's temp file must be exclusive.
@@ -1514,12 +1523,16 @@ t "$(ls -A "$WS/.coordinator/workstreams" | grep -vc '[.]json$')" 0 "ws: no lock
 mkdir "$WS/.coordinator/workstreams/.lock"
 out=$(COORD_LOCK_TRIES=0 w steer par "x"); rc=$?
 t "$rc" 1 "ws: a held lock refuses the write"; t "$(jq '.direction | length' "$WS/.coordinator/workstreams/par.json")" 1 "ws: a refused write changes nothing"; has "$out" "still held" "ws: the refusal names the lock"
+t "$(PATH="$FM:$PATH" COORD_LOCK_TRIES=0 w steer par "x" >/dev/null; echo $?)" 1 "ws: the lock does not trust mkdir"
 t "$(COORD_LOCK_TRIES=0 w brief >/dev/null; echo $?)" 0 "ws: reading needs no lock"
 t "$(ls -d "$WS/.coordinator/workstreams/.lock" | wc -l | tr -d ' ')" 1 "ws: a refused writer leaves the other writer's lock alone"
 rmdir "$WS/.coordinator/workstreams/.lock"
 snap3=$(w list --json); : > "$WS/.coordinator/workstreams/par.json"
 t "$(w steer par "x" >/dev/null; echo $?)" 1 "ws: a damaged stream file is refused, not rewritten"
 has "$(w brief)" "par.json is damaged" "ws: the brief says a stream is damaged instead of leaving it out silently"
+DN=$(mktemp -d); (cd "$DN" && git init -q && mkdir -p .coordinator/workstreams && : > .coordinator/workstreams/cut.json)
+out=$(cd "$DN" && bash "$st" set done "all merged" 2>&1); rc=$?
+t "$rc" 1 "ws: a damaged stream file does not let the session be done"; has "$out" "cut (damaged file)" "ws: the refusal names the damaged stream"; rm -rf "$DN"
 has "$(w import <<<"$snap3")" "imported par" "ws: an import restores a damaged stream"
 w metric par --name rate --target 5 >/dev/null; w measure par 1 >/dev/null
 t "$(w metric par --name rate --target 1 >/dev/null; echo $?)" 1 "ws: a target does not change without the owner's words"
@@ -1544,7 +1557,7 @@ for c in a b; do mkdir -p "$SAME/$c/web"; (cd "$SAME/$c/web" && git init -q && C
 inbox=$(bash "$ws" inbox "$SAME/a" "$SAME/b" "$SAME/a/web")
 t "$(grep -c 'Approve launch?' <<<"$inbox")" 2 "ws: the same question in two repos with one folder name stays two rows"
 has "$inbox" "/a/web/launch" "ws: two repos with one folder name show their full paths"
-rm -rf "$SAME"
+rm -rf "$SAME" "$FM"
 unset NOW; rm -rf "$WS" "$WS2"
 
 # ---- workflow graphs: offline dry runs ------------------------------------------------------------------------

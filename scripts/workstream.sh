@@ -100,15 +100,15 @@ all() {
   done
 }
 # One writer at a time. Two writers that read the same file would each save their own copy, and the second save
-# would drop the first change. The lock is released on every exit.
+# would drop the first change. The lock is released on every exit. It is a noclobber file, as in status.sh.
 locked="" tmp=""
-trap '[ -z "$tmp" ] || rm -f "$tmp"; [ -z "$locked" ] || rmdir "$dir/.lock" 2>/dev/null || true' EXIT
+trap '[ -z "$tmp" ] || rm -f "$tmp"; [ -z "$locked" ] || rm -f "$dir/.lock"' EXIT
 trap 'exit 130' INT; trap 'exit 143' TERM
 lock() {
   local i=0
   [ -w "$dir" ] || die "cannot lock: $dir is not writable" 1
-  until mkdir "$dir/.lock" 2>/dev/null; do
-    i=$((i + 1)); [ "$i" -lt "${COORD_LOCK_TRIES:-300}" ] || die "$dir/.lock is still held (a stopped process may have left it); if no workstream.sh is running, remove it (rmdir) and retry" 1
+  until (set -C; : > "$dir/.lock") 2>/dev/null; do
+    i=$((i + 1)); [ "$i" -lt "${COORD_LOCK_TRIES:-300}" ] || die "$dir/.lock is still held (a stopped process may have left it); if no workstream.sh is running, remove it (rm -r) and retry" 1
     sleep 0.1
   done
   locked=1
