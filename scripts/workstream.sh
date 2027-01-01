@@ -31,6 +31,7 @@
 # - in-direction starts at once while the stream has room (--wip, default 3); over that it is queued and starts when
 #   a task finishes. new-scope and human-only wait for `accept`.
 # - A stream is not finished because its tasks ran out. `close` needs the metric target met, or --user.
+# - Readings belong to their metric: a changed metric definition archives them; a changed target keeps them.
 # - Every change is one atomic file replace. One coordinator owns a project's streams, so there is no lock.
 # COORD_NOW (an ISO time) replaces the clock, for tests.
 # Exit: 0 ok, 1 refused by a rule, 2 usage.
@@ -153,9 +154,18 @@ case "$cmd" in
     [[ "$target" =~ $num ]] || die "metric needs a numeric --target"
     case "$better" in up|down) ;; *) die "--better must be up or down";; esac
     [ "$(jq '[.[] | select(.weight <= 0)] | length' <<<"$parts")" = 0 ] || die "a part's weight must be above 0"
-    save '.metric = {name: $n, target: $t, better: $b, unit: $u, parts: $p}' \
-      --arg n "$name" --argjson t "$target" --arg b "$better" --arg u "$unit" --argjson p "$parts"
+    # Readings belong to the metric that produced them. A new name, unit, direction or set of parts is another
+    # metric: its old readings move to readings_archive, so they are never read as values of the new one. A change
+    # of target alone keeps them.
+    had=$(jq '.readings | length' "$file")
+    same=$(jq --arg n "$name" --arg b "$better" --arg u "$unit" --argjson p "$parts" \
+      '.metric != null and .metric.name == $n and .metric.better == $b and .metric.unit == $u and .metric.parts == $p' "$file")
+    save '{name: $n, target: $t, better: $b, unit: $u, parts: $p} as $new
+      | if $same or (.readings | length) == 0 then . else .readings_archive = ((.readings_archive // []) + [{metric: .metric, replaced_at: $now, readings: .readings}]) | .readings = [] end
+      | .metric = $new' \
+      --arg n "$name" --argjson t "$target" --arg b "$better" --arg u "$unit" --argjson p "$parts" --argjson same "$same"
     echo "workstream $slug: metric $name, target $target ($better is better)"
+    if [ "$same" != true ] && [ "$had" -gt 0 ]; then echo "workstream $slug: the metric changed, so its $had earlier reading(s) were archived. Take a new reading."; fi
     ;;
   measure)
     load "${1:-}"; slug="$1"; value="${2:-}"; shift 2 || true
@@ -303,8 +313,13 @@ case "$cmd" in
     while [ "$i" -lt "$n" ]; do
       one=$(jq -c ".[$i]" <<<"$data"); i=$((i + 1))
       slug_file "$(jq -r .slug <<<"$one")"
-      if [ -f "$file" ] && [ "$(jq -r .updated_at "$file")" \> "$(jq -r .updated_at <<<"$one")" ]; then
-        echo "kept $(jq -r .slug <<<"$one"): the local copy is newer"; continue
+      # The clock has whole seconds, so a local change can carry the same time as the snapshot. Anything but a
+      # strictly newer snapshot keeps a local copy that differs, because an import must never undo local work.
+      if [ -f "$file" ]; then
+        if [ "$(jq -cS . "$file")" = "$(jq -cS . <<<"$one")" ]; then echo "unchanged $(jq -r .slug <<<"$one")"; continue; fi
+        if [ ! "$(jq -r .updated_at <<<"$one")" \> "$(jq -r .updated_at "$file")" ]; then
+          echo "kept $(jq -r .slug <<<"$one"): the local copy is newer or as new"; continue
+        fi
       fi
       jq . <<<"$one" > "$file.tmp" && mv "$file.tmp" "$file"
       echo "imported $(jq -r .slug <<<"$one")"

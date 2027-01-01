@@ -204,8 +204,9 @@ for (const f of files) {
     silent: null,
     many: { proposals: [1, 2, 3, 4, 5, 6, 7].map(n => prop(`Task ${n}`, { expected_gain: n })) },
   }
+  const okStart = { refuted: false, status: 'supported', in_scope: true, within_authority: true, evidence: 'covered' }
   const r6 = await run('coord-sweep.js', { repo: 'o/r', workstreams: streams6 }, label => label === 'discover' ? { prs: [], tasks: [] }
-    : label.startsWith('propose:') ? props6[label.slice(8)] : 'none')
+    : label.startsWith('propose:') ? props6[label.slice(8)] : label.startsWith('verify:') ? okStart : 'none')
   const act6 = (stream, kind) => r6.out.actions.filter(a => a.stream === stream && (!kind || a.kind === kind))
   const titles6 = (stream, kind) => act6(stream, kind).map(a => a.title).join('|')
   t(titles6('grow', 'start-task') === 'Big win', 'sweep: an in-direction proposal starts while the stream has room, highest expected gain first', titles6('grow', 'start-task'))
@@ -227,6 +228,37 @@ for (const f of files) {
   const pp = r6.calls.find(c => c.opts.label === 'propose:grow')
   t(/grow signups/.test(pp.prompt) && /Read only/.test(pp.prompt) && pp.opts.schema.required.includes('proposals'), 'sweep: the proposer gets the direction, the read-only rule and a schema')
   const crit6 = r6.calls.find(c => c.opts.label === 'critic')
+  const vlabels = r6.calls.map(c => c.opts.label).filter(l => l.startsWith('verify:grow:'))
+  t(vlabels.length === 2, 'sweep: the start check runs only for proposals that claim to be in-direction and are not fetched or human-only', vlabels.join(','))
+  const vp = r6.calls.find(c => c.opts.label.startsWith('verify:grow:'))
+  t(/Try to refute/.test(vp.prompt) && /landing page/.test(vp.prompt) && /Default to refuted=true/.test(vp.prompt) && vp.opts.schema.required.includes('in_scope'),
+    'sweep: the start check gets the direction and scope, defaults to refuted and has a schema')
+
+  // A proposer that calls outside work in-direction must not unlock a start (PR #120 review).
+  const one = [ws('land', { wip: 9 }), ws('land2', { wip: 9 })]
+  const props7 = {
+    land: { proposals: ['Rewrite the billing service', 'No verdict', 'Throws', 'Contradiction'].map((x, i) => prop(x, { expected_gain: 9 - i })) },
+    land2: { proposals: ['Out of scope', 'Timeout', 'Good'].map((x, i) => prop(x, { expected_gain: 9 - i })) },
+  }
+  const verdicts7 = { 'land:1': { ...okStart, refuted: true, status: 'refuted', in_scope: false, evidence: 'billing is outside the landing page' }, 'land:2': null,
+    'land:4': { ...okStart, refuted: true }, 'land2:1': { ...okStart, in_scope: false },
+    'land2:2': { refuted: true, status: 'unverified', in_scope: false, within_authority: false, evidence: 'timed out' }, 'land2:3': okStart }
+  const r7 = await run('coord-sweep.js', { repo: 'o/r', workstreams: one }, label => {
+    if (label === 'discover') return { prs: [], tasks: [] }
+    if (label.startsWith('propose:')) return props7[label.slice(8)]
+    if (label === 'verify:land:3') throw new Error('structured output retries exhausted')
+    if (label.startsWith('verify:')) return verdicts7[label.slice(7)]
+    return 'billing rewrite is outside scope'
+  })
+  const k7 = title => (r7.out.actions.find(a => a.title === title) || {})
+  t(k7('Rewrite the billing service').kind === 'propose-task' && k7('Rewrite the billing service').tier === 'new-scope', 'sweep: a refuted start check turns an in-direction claim into a proposal for the owner')
+  t(/^refuted: billing is outside/.test(k7('Rewrite the billing service').unverified || ''), 'sweep: the proposal carries why the start was refused')
+  t(k7('No verdict').kind === 'propose-task' && /no verdict/.test(k7('No verdict').unverified), 'sweep: a start check that returns nothing never unlocks a start')
+  t(k7('Throws').kind === 'propose-task', 'sweep: a start check that throws never unlocks a start')
+  t(k7('Contradiction').kind === 'propose-task', 'sweep: refuted=true with status=supported never unlocks a start')
+  t(k7('Out of scope').kind === 'propose-task', 'sweep: a supported verdict that is not in scope never unlocks a start')
+  t(k7('Timeout').kind === 'propose-task' && /^unverified/.test(k7('Timeout').unverified), 'sweep: a timed-out start check never unlocks a start')
+  t(k7('Good').kind === 'start-task' && r7.out.actions.filter(a => a.kind === 'start-task').length === 1, 'sweep: only the task with a clean supported verdict starts')
   t(/"workstreams"/.test(crit6.prompt), 'sweep: the critic sees the workstreams')
 
   const dead = await run('coord-sweep.js', { repo: 'o/r' }, () => null)

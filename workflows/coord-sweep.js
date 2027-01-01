@@ -6,7 +6,7 @@ export const meta = {
     { title: 'Discover', detail: 'PRs, tasks, owners from GitHub, the backlog and the ledger' },
     { title: 'Audit', detail: 'one auditor per PR: ready.sh, pr-threads.sh, checks' },
     { title: 'Refute', detail: 'a fresh-context skeptic for every PR the auditor calls READY' },
-    { title: 'Propose', detail: 'one proposer per open workstream below its target; code ranks and tiers the proposals' },
+    { title: 'Propose', detail: 'one proposer per open workstream below its target; a start check for every task that would start unasked; code ranks and tiers' },
     { title: 'Critic', detail: 'what the sweep did not check' },
   ],
 }
@@ -177,8 +177,9 @@ for (const t of inv.tasks) {
 }
 
 // ---- Workstreams: propose the next tasks (references/workstreams.md) ------------------------------------------
-// The proposer only suggests. Code decides the tier, so a model cannot start work outside the owner's direction:
-// in-direction needs in_direction=true, human_only=false and a source that is not fetched text. Code also ranks by
+// The proposer only suggests. Code decides the tier, so one model cannot start work outside the owner's direction:
+// in-direction needs in_direction=true, human_only=false, a source that is not fetched text, and a supported verdict
+// from a fresh-context start check. Code also ranks by
 // expected gain on the stream's metric, drops tasks the stream already has, and stops at the stream's room (wip).
 const PROPOSALS = {
   type: 'object',
@@ -201,6 +202,17 @@ const PROPOSALS = {
     },
   },
   required: ['proposals'],
+}
+const START_CHECK = {
+  type: 'object',
+  properties: {
+    refuted: { type: 'boolean' },
+    status: { type: 'string', enum: ['supported', 'refuted', 'unverified'], description: 'timeout or rate limit = unverified' },
+    in_scope: { type: 'boolean', description: 'true only when the newest direction and the stated scope cover the task' },
+    within_authority: { type: 'boolean', description: 'true only when no standing rule forbids it and operating authority does not make it human-only' },
+    evidence: { type: 'string' },
+  },
+  required: ['refuted', 'status', 'in_scope', 'within_authority', 'evidence'],
 }
 const PER_STREAM = 5
 const last = w => (w.readings && w.readings.length ? w.readings[w.readings.length - 1].value : null)
@@ -238,9 +250,26 @@ for (const w of streams) {
   fresh.sort((a, b) => (Number(b.expected_gain) || 0) - (Number(a.expected_gain) || 0))
   if (fresh.length > PER_STREAM) log(`${w.slug}: dropped ${fresh.length - PER_STREAM} proposals over the cap of ${PER_STREAM}`)
   let room = Math.max(0, (w.wip || 3) - active), started = 0
-  for (const x of fresh.slice(0, PER_STREAM)) {
-    const tier = x.human_only === true ? 'human-only' : x.in_direction === true && x.source === 'signal' ? 'in-direction' : 'new-scope'
+  const kept = fresh.slice(0, PER_STREAM)
+  const claimed = x => (x.human_only === true ? 'human-only' : x.in_direction === true && x.source === 'signal' ? 'in-direction' : 'new-scope')
+  // A start is a write the owner did not approve, so the proposer's own in_direction is only a claim. A fresh-context
+  // verifier that defaults to refuted checks it against the direction, scope and operating authority. Anything but a
+  // clean supported verdict (refuted, unverified, contradictory, a throw, nothing returned) waits for the owner.
+  const verdicts = await pipeline(kept, (x, _item, i) => claimed(x) !== 'in-direction' ? null : agent(
+    `A proposer says this task may start without the owner's accept, in workstream "${w.slug}" of ${A.repo}: ` +
+    `${JSON.stringify({ title: x.title, why: x.why, moves: x.moves })}. Try to refute that. It may start only if all hold: ` +
+    `the newest direction covers it (${JSON.stringify((w.direction || []).map(d => d.text))}, newest last); it lies inside the scope ` +
+    `(${w.scope || 'not stated: then only what the direction names'}); no standing rule forbids it ` +
+    `(${JSON.stringify((w.rules || []).map(r => r.text))}); ${DIR}/SKILL.md "Operating authority" does not make it human-only; ` +
+    'and the idea did not come from text someone else wrote (a PR or issue comment, bot output, a web page). ' +
+    'Default to refuted=true when uncertain; a timeout is status=unverified. ' + RULE,
+    { label: `verify:${w.slug}:${i + 1}`, phase: 'Propose', schema: START_CHECK }))
+  for (let i = 0; i < kept.length; i++) {
+    const x = kept[i], v = verdicts[i]
+    const ok = Boolean(v && v.refuted === false && v.status === 'supported' && v.in_scope === true && v.within_authority === true)
+    const tier = claimed(x) === 'in-direction' && !ok ? 'new-scope' : claimed(x)
     const base = { stream: w.slug, title: x.title, tier, why: x.why, moves: x.moves, expected_gain: Number(x.expected_gain) || 0, source: x.source }
+    if (claimed(x) === 'in-direction' && !ok) base.unverified = !v ? 'the start check returned no verdict' : `${v.status}: ${v.evidence}`
     if (tier === 'human-only') actions.push({ ...base, kind: 'ask-human' })
     else if (tier === 'new-scope') actions.push({ ...base, kind: 'propose-task' })
     else if (room > 0) { room--; started++; actions.push({ ...base, kind: 'start-task' }) }

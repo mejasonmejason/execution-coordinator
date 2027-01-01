@@ -22,7 +22,7 @@ A workstream is one ongoing area of work with its own direction and its own numb
 
 ## What a workstream holds
 
-`scripts/workstream.sh` keeps one file per stream in `.coordinator/workstreams/`, git-ignored. Mirror the streams to the ledger issue after every change: post the output of `workstream.sh list --json` as a comment whose first line is `<!-- workstreams -->`. A fresh session restores them with `workstream.sh import`, because the files end with a cloud container. An import never overwrites a newer local stream.
+`scripts/workstream.sh` keeps one file per stream in `.coordinator/workstreams/`, git-ignored. Mirror the streams to the ledger issue after every change: post the output of `workstream.sh list --json` as a comment whose first line is `<!-- workstreams -->`. A fresh session restores them with `workstream.sh import`, because the files end with a cloud container. An import never overwrites a local stream that is newer or as new.
 
 | Field | What it is |
 |---|---|
@@ -61,11 +61,12 @@ bash "$W" measure signups 3.1 --note "analytics export, 7 days to 2027-01-04"   
 
 - **Measure on a clock.** Take a reading at least weekly and after every task that claimed to move the metric. Say where the number came from in `--note`. A reading you cannot reproduce is not a reading.
 - **Check the claim.** Each proposal says which part it moves and by how much. When its task is done, compare the next reading with that claim and write the difference on the task. Two tasks in a row that moved nothing mean the plan is wrong: stop proposing more of the same and tell the owner what you would try instead.
+- **A changed metric starts fresh.** A new name, unit, direction or set of parts archives the earlier readings, so a stream never closes on a number from its old metric. Take a new reading. A new target alone keeps them.
 - **Never game it.** Do not change how the metric is measured, narrow what it counts, or pick a flattering time window to reach the target. A change to the metric is the owner's decision.
 
 ## Propose, then keep going
 
-Each sweep, for every open stream below its target, find the next tasks. The sweep graph does this when you pass it the streams (`workstreams: <output of workstream.sh list --json>`): one proposer per stream reads the direction, the gap to the target and the live signals (failing checks, stale PRs, review threads, backlog, the part of the metric that lags). Code then ranks the proposals by expected gain, drops what the stream already has, and sets the tier. Without the graph, do the same by hand.
+Each sweep, for every open stream below its target, find the next tasks. The sweep graph does this when you pass it the streams (`workstreams: <output of workstream.sh list --json>`): one proposer per stream reads the direction, the gap to the target and the live signals (failing checks, stale PRs, review threads, backlog, the part of the metric that lags). Code then ranks the proposals by expected gain, drops what the stream already has, and sets the tier. A proposal that claims to be `in-direction` also passes a fresh-context start check that defaults to refuted; anything but a clean pass becomes `new-scope`, because a start is a write the owner did not approve. Without the graph, do the same by hand.
 
 | Tier | When | What happens |
 |---|---|---|
@@ -88,7 +89,7 @@ Rules:
 3. **Room, not a budget.** A stream runs at most `--wip` active tasks (default 3). More in-direction tasks queue and start as tasks finish. At most five proposals per stream per sweep.
 4. **Running out of tasks is not done.** When a stream has no active task and is below its target, propose again in the same turn. `status.sh set done` is refused while a stream is open; between events the session is `waiting` on its next check-in. A stream closes only when the metric meets the target or the owner says so (`close --user "<their words>"`). At the target, report it and ask: close, or raise the target.
 5. **Never wait on an answer.** An open ask or a suggested task blocks only the work that needs it. Do the rest and bring the ask back in the next brief.
-6. **When in doubt about the tier, it is `new-scope`.** A wrong start costs the owner's trust in every later start.
+6. **When in doubt about the tier, it is `new-scope`.** By hand, check the direction, the scope, the standing rules and operating authority before `--tier in-direction`, because the script trusts the tier you give it. A wrong start costs the owner's trust in every later start.
 
 ## The brief
 

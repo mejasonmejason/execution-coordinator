@@ -1472,6 +1472,19 @@ t "$(wc -l <<<"$inbox" | tr -d ' ')" 2 "ws: the inbox lists each open item once,
 has "$(sed -n 1p <<<"$inbox")" "Which region?" "ws: the inbox puts asks before proposals"
 hasnt "$inbox" "Email past leads" "ws: the inbox leaves out closed streams"
 t "$(bash "$ws" inbox "$WS2"; echo $?)" 0 "ws: an inbox with no streams is empty, not an error"
+# PR #120 review: readings belong to the metric that produced them, and an import never undoes a same-second change.
+w new lat "Keep the page fast" >/dev/null; w metric lat --name signup-rate --target 5 --unit % >/dev/null; w measure lat 3 >/dev/null
+w metric lat --name signup-rate --target 6 --unit % >/dev/null
+t "$(jq -r '[.metric.target, (.readings | length)] | join(",")' "$WS/.coordinator/workstreams/lat.json")" "6,1" "ws: a new target alone keeps the readings"
+has "$(w metric lat --name p95-latency --target 100 --better down --unit ms)" "1 earlier reading(s) were archived" "ws: a changed metric says its old readings were archived"
+t "$(jq -r '[(.readings | length), .readings_archive[0].metric.name, .readings_archive[0].readings[0].value] | join(",")' "$WS/.coordinator/workstreams/lat.json")" "0,signup-rate,3" "ws: old readings are kept under the metric that produced them"
+has "$(w brief)" "Metric: p95-latency, target 100ms, not measured yet." "ws: a reading of the old metric is never shown as the new one"
+t "$(w close lat >/dev/null; echo $?)" 1 "ws: a stream cannot close on a reading of its old metric"
+snap2=$(w list --json)
+has "$(w import <<<"$snap2")" "unchanged lat" "ws: importing an identical snapshot changes nothing"
+w propose lat "Compress the hero image" --tier in-direction >/dev/null
+has "$(w import <<<"$snap2")" "kept lat: the local copy is newer or as new" "ws: a snapshot from the same second never overwrites a local change"
+t "$(jq -r '[.seq, (.tasks | length)] | join(",")' "$WS/.coordinator/workstreams/lat.json")" "1,1" "ws: the task and its id survive a same-second import"
 unset NOW; rm -rf "$WS" "$WS2"
 
 # ---- workflow graphs: offline dry runs ------------------------------------------------------------------------
