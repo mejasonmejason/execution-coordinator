@@ -261,6 +261,20 @@ for (const f of files) {
   t(k7('Good').kind === 'start-task' && r7.out.actions.filter(a => a.kind === 'start-task').length === 1, 'sweep: only the task with a clean supported verdict starts')
   t(/"workstreams"/.test(crit6.prompt), 'sweep: the critic sees the workstreams')
 
+  // A queued task held by steer or rule goes through the start check again; before, the dedup dropped it for good.
+  const heldTask = (id, title, extra = {}) => ({ id, title, state: 'later', held_by: 'recheck', tier: 'in-direction', source: 'signal', ...extra })
+  const r8 = await run('coord-sweep.js', { repo: 'o/r', workstreams: [
+    ws('re', { wip: 1, tasks: [heldTask('t2', 'Still fits'), heldTask('t3', 'No longer fits'), heldTask('t4', 'From a page', { source: 'fetched' })] }),
+    ws('mute', { tasks: [heldTask('t9', 'Waiting')] })] }, label => label === 'discover' ? { prs: [], tasks: [] }
+    : label === 'propose:re' ? { proposals: [prop('still FITS', { expected_gain: 9 })] } : label === 'verify:re:2' ? { ...okStart, refuted: true, status: 'refuted', in_scope: false }
+    : label.startsWith('verify:') ? okStart : null)
+  const a8 = title => r8.out.actions.filter(a => a.title === title)
+  t(a8('Still fits').length === 1 && a8('Still fits')[0].kind === 'start-task' && a8('Still fits')[0].recheck === 't2', 'sweep: a held task that passes the start check again starts, and names its id')
+  t(a8('No longer fits').length === 1 && a8('No longer fits')[0].kind === 'propose-task', 'sweep: a held task that fails the new check waits for the owner')
+  t(a8('From a page')[0].kind === 'propose-task', 'sweep: a held task from fetched text still waits for the owner')
+  t(a8('still FITS').length === 0, 'sweep: the proposer cannot add a held task a second time')
+  t(a8('Waiting')[0].kind === 'start-task' && r8.out.actions.some(a => a.stream === 'mute' && a.kind === 'repropose'), 'sweep: a held task is checked even when the proposer returns nothing')
+
   const dead = await run('coord-sweep.js', { repo: 'o/r' }, () => null)
   t(dead.out.error === 'discover failed' && dead.calls.length === 1, 'sweep: a failed discover stops the graph')
 }

@@ -239,10 +239,16 @@ for (const w of streams) {
   else if (last(w) === null) actions.push({ stream: w.slug, kind: 'measure', why: `${w.metric.name} has no reading yet` })
   if (met(w)) { actions.push({ stream: w.slug, kind: 'report-target-met', why: `${w.metric.name} ${last(w)} meets ${w.metric.target}; the owner closes it or raises the target` }); continue }
   const p = proposed[below.indexOf(w)]
-  if (!p || !Array.isArray(p.proposals)) { actions.push({ stream: w.slug, kind: 'repropose', why: 'the proposer returned nothing' }); continue }
+  const answered = Boolean(p && Array.isArray(p.proposals))
+  if (!answered) actions.push({ stream: w.slug, kind: 'repropose', why: 'the proposer returned nothing' })
+  // steer and rule hold queued tasks (held_by "recheck"). The proposer is told the stream has them, so nothing else
+  // brings them back: each goes through the start check again here, under the direction and rules of now.
+  const held = live(w).filter(t => t.held_by === 'recheck').map(t => ({ title: t.title, why: t.why || '', moves: t.moves || '', expected_gain: 0,
+    in_direction: t.tier === 'in-direction', human_only: t.tier === 'human-only', source: t.source === 'fetched' ? 'fetched' : 'signal', recheck: t.id }))
+  if (!answered && !held.length) continue
   const have = new Set(live(w).map(t => String(t.title).trim().toLowerCase()))
   const fresh = []
-  for (const x of p.proposals) {
+  for (const x of answered ? p.proposals : []) {
     const key = String(x.title || '').trim().toLowerCase()
     if (!key || have.has(key)) continue
     have.add(key); fresh.push(x)
@@ -250,7 +256,7 @@ for (const w of streams) {
   fresh.sort((a, b) => (Number(b.expected_gain) || 0) - (Number(a.expected_gain) || 0))
   if (fresh.length > PER_STREAM) log(`${w.slug}: dropped ${fresh.length - PER_STREAM} proposals over the cap of ${PER_STREAM}`)
   let room = Math.max(0, (w.wip || 3) - active), started = 0
-  const kept = fresh.slice(0, PER_STREAM)
+  const kept = [...held, ...fresh.slice(0, PER_STREAM)]
   const claimed = x => (x.human_only === true ? 'human-only' : x.in_direction === true && x.source === 'signal' ? 'in-direction' : 'new-scope')
   // A start is a write the owner did not approve, so the proposer's own in_direction is only a claim. A fresh-context
   // verifier that defaults to refuted checks it against the direction, scope and operating authority. Anything but a
@@ -269,6 +275,7 @@ for (const w of streams) {
     const ok = Boolean(v && v.refuted === false && v.status === 'supported' && v.in_scope === true && v.within_authority === true)
     const tier = claimed(x) === 'in-direction' && !ok ? 'new-scope' : claimed(x)
     const base = { stream: w.slug, title: x.title, tier, why: x.why, moves: x.moves, expected_gain: Number(x.expected_gain) || 0, source: x.source }
+    if (x.recheck) base.recheck = x.recheck
     if (claimed(x) === 'in-direction' && !ok) base.unverified = !v ? 'the start check returned no verdict' : `${v.status}: ${v.evidence}`
     if (tier === 'human-only') actions.push({ ...base, kind: 'ask-human' })
     else if (tier === 'new-scope') actions.push({ ...base, kind: 'propose-task' })

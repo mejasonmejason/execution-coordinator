@@ -8,6 +8,7 @@
 #   workstream.sh steer <slug> "<direction>"            add direction; the newest line wins a conflict
 #   workstream.sh rule <slug> "<standing rule>"         what it may do without asking, or when to interrupt
 #   workstream.sh metric <slug> --name NAME --target N [--better up|down] [--unit U] [--part NAME:WEIGHT]...
+#                         [--user "<the owner's words>"]   needed to change a metric that is already set
 #   workstream.sh measure <slug> <value|-> [--part NAME=VALUE]... [--note TEXT]
 #                                                       "-" computes the value as the weighted mean of the parts
 #   workstream.sh propose <slug> "<task>" --tier in-direction|new-scope|human-only
@@ -33,7 +34,10 @@
 # - steer and rule take queued tasks out of the queue: each is proposed again (re-tiered) before it can start.
 # - A stream is not finished because its tasks ran out. `close` needs the metric target met, or --user.
 # - Readings belong to their metric: a changed metric definition archives them; a changed target keeps them.
-# - Every change is one atomic file replace. One coordinator owns a project's streams, so there is no lock.
+# - A metric that is set, its target included, changes only with --user. The script records the words; it cannot
+#   check who said them.
+# - Every command that writes holds .coordinator/workstreams/.lock from its first read to its last write, and each
+#   change is one atomic file replace. COORD_LOCK_TRIES sets the wait in 0.1s tries (default 100).
 # COORD_NOW (an ISO time) replaces the clock, for tests.
 # Exit: 0 ok, 1 refused by a rule, 2 usage.
 set -euo pipefail
@@ -42,7 +46,7 @@ me=workstream.sh
 die() { echo "$me: $1" >&2; exit "${2:-2}"; }
 need() { [ "$1" -ge 2 ] || die "$2 needs a value"; }
 now=${COORD_NOW:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}
-num='^-?[0-9]+([.][0-9]+)?$'
+num='^-?[0-9]+([.][0-9]+)?([eE][-+]?[0-9]+)?$'   # jq prints small values as 4e-07
 
 cmd="${1:-}"; [ -n "$cmd" ] || die "usage: see the header of scripts/workstream.sh"
 shift
@@ -50,25 +54,33 @@ shift
 # Rows that need the owner, from one stream file. Used by brief and inbox.
 NEEDS='def needs: . as $w
   | [ (.asks[] | select(.answer == null) | {rank: 0, kind: "ask", id, text, at, options}),
-      (.tasks[] | select(.state == "suggested") | {rank: (if .tier == "human-only" then 1 else 2 end), kind: .tier, id, text: .title, at, why, moves}) ]
+      (.tasks[] | select(.state == "suggested") | {rank: (if .tier == "human-only" then 1 else 2 end), kind: .tier, id, text: .title, at: (.suggested_at // .at), why, moves}) ]
   | map(. + {stream: $w.slug});'
 # show rounds for display only; stored readings and the target check keep full precision.
-MET='def show: if type == "number" then (. * 1000000000 | round / 1000000000) else . end;
+MET='def show: if type == "number" then (if fabs < 0.000001 then . else (. * 1000000000 | round / 1000000000) end) else . end;
   def met: . as $w | (.readings | last) as $r
   | if .metric == null or $r == null then false
     elif .metric.better == "down" then $r.value <= .metric.target else $r.value >= .metric.target end;'
 
 if [ "$cmd" = inbox ]; then
   [ $# -gt 0 ] || die "inbox needs at least one directory"
+  # Directories can overlap, so each file is read once, by its physical path. Rows are never merged: two repos can
+  # hold the same question. A repo shows as its folder name, or as its full path when two repos share that name.
   files=()
-  for d in "$@"; do
-    for f in "$d"/.coordinator/workstreams/*.json "$d"/*/.coordinator/workstreams/*.json; do [ -f "$f" ] && files+=("$f"); done
-  done
+  while IFS= read -r f; do [ -n "$f" ] && files+=("$f"); done < <(
+    for d in "$@"; do
+      for f in "$d"/.coordinator/workstreams/*.json "$d"/*/.coordinator/workstreams/*.json; do
+        if [ -f "$f" ]; then echo "$(cd "$(dirname "$f")" && pwd -P)/${f##*/}"; fi
+      done
+    done | sort -u)
   [ ${#files[@]} -gt 0 ] || exit 0
-  jq -r "$NEEDS"'
-    select(.state == "open") | (input_filename | sub("/\\.coordinator/workstreams/[^/]*$"; "") | sub("^.*/"; "")) as $repo
-    | needs[] | [.rank, .at, "\($repo)/\(.stream)", .kind, .id, .text] | @tsv' "${files[@]}" \
-    | sort -u | sort -t$'\t' -k1,1n -k2,2 | cut -f2- \
+  jq -nr "$NEEDS"'
+    [inputs | {root: (input_filename | sub("/\\.coordinator/workstreams/[^/]*$"; "")), w: .}]
+    | map(. + {name: (.root | sub("^.*/"; ""))}) as $all
+    | $all[] | select(.w.state == "open") | . as $r
+    | (if ([$all[] | select(.name == $r.name) | .root] | unique | length) > 1 then $r.root else $r.name end) as $repo
+    | .w | needs[] | [.rank, .at, "\($repo)/\(.stream)", .kind, .id, .text] | @tsv' "${files[@]}" \
+    | sort -t$'\t' -k1,1n -k2,2 | cut -f2- \
     | awk -F'\t' '{ printf "%s  %s  %-12s %s  %s\n", substr($1, 1, 10), $2, $3, $4, $5 }'
   exit 0
 fi
@@ -78,17 +90,47 @@ home_real=$(cd "$HOME" 2>/dev/null && pwd -P || echo "$HOME")
 { [ "$root" = "$HOME" ] || [ "$root" = "$home_real" ]; } && die "refusing to write in \$HOME"
 base="$root/.coordinator"; dir="$base/workstreams"
 
-all() { local f; for f in "$dir"/*.json; do [ -f "$f" ] && cat "$f"; done; return 0; }
+sound() { jq -es 'length == 1 and (.[0] | type == "object" and has("slug"))' "$1" >/dev/null 2>&1; }
+all() {
+  local f
+  for f in "$dir"/*.json; do
+    [ -f "$f" ] || continue
+    if sound "$f"; then cat "$f"; else echo "$me: $f is damaged and was left out; restore it with import" >&2; fi
+  done
+}
+# One writer at a time. Two writers that read the same file would each save their own copy, and the second save
+# would drop the first change. The lock is released on every exit.
+locked="" tmp=""
+trap '[ -z "$tmp" ] || rm -f "$tmp"; [ -z "$locked" ] || rmdir "$dir/.lock" 2>/dev/null || true' EXIT
+trap 'exit 130' INT; trap 'exit 143' TERM
+lock() {
+  local i=0
+  [ -w "$dir" ] || die "cannot lock: $dir is not writable" 1
+  until mkdir "$dir/.lock" 2>/dev/null; do
+    i=$((i + 1)); [ "$i" -lt "${COORD_LOCK_TRIES:-100}" ] || die "$dir/.lock is still held (a stopped process may have left it); if no workstream.sh is running, remove it (rmdir) and retry" 1
+    sleep 0.1
+  done
+  locked=1
+}
 slug_file() {
   [[ "${1:-}" =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "slug must be lower-case letters, digits and dashes"
   file="$dir/$1.json"
 }
-load() { slug_file "${1:-}"; [ -f "$file" ] || die "no workstream '$1' (see: $me list)" 1; }
+load() {
+  slug_file "${1:-}"; [ -f "$file" ] || die "no workstream '$1' (see: $me list)" 1
+  sound "$file" || die "$file is damaged; restore it from the ledger with import" 1
+}
+# put <jq program> [jq args...]: write the program's output to $file through a temp file of this process.
+put() {
+  tmp=$(mktemp "$dir/.ws.XXXXXX") || die "could not write in $dir" 1
+  local prog="$1"; shift
+  jq "$prog" "$@" > "$tmp" || die "could not update $file" 1
+  mv "$tmp" "$file"; tmp=""
+}
 # save <jq filter> [jq args...]: rewrite the stream through the filter, atomically.
 save() {
   local filter="$1"; shift
-  jq "$@" --arg now "$now" "$MET $filter | .updated_at = \$now" "$file" > "$file.tmp" || { rm -f "$file.tmp"; die "could not update $file" 1; }
-  mv "$file.tmp" "$file"
+  put "$MET $filter | .updated_at = \$now" "$@" --arg now "$now" "$file"
 }
 open_only() { [ "$(jq -r .state "$file")" = open ] || die "workstream '$1' is $(jq -r .state "$file"); resume it first" 1; }
 task_state() { jq -r --arg id "$2" '.tasks[] | select(.id == $id) | .state' "$file"; }
@@ -109,6 +151,17 @@ idle_note() {
 }
 
 case "$cmd" in
+  new|import)
+    [ "$cmd" = new ] || data=$(cat)   # read stdin before the lock, so a slow pipe does not hold it
+    mkdir -p "$dir"
+    [ -f "$base/.gitignore" ] || printf '*\n' > "$base/.gitignore"
+    lock;;
+  steer|rule|metric|measure|propose|accept|later|skip|done|ask|answer|feedback|pause|resume|close)
+    [ ! -d "$dir" ] || lock;;
+esac
+[ -z "$locked" ] || now=${COORD_NOW:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}   # the wait must not date this change before the last one
+
+case "$cmd" in
   new)
     slug_file "${1:-}"; slug="$1"; text="${2:-}"; shift 2 || true
     [ -n "$text" ] || die "new needs the owner's direction"
@@ -123,11 +176,10 @@ case "$cmd" in
       esac
     done
     [[ "$wip" =~ ^[1-9][0-9]*$ ]] || die "--wip takes a whole number above 0"
-    mkdir -p "$dir"
-    [ -f "$base/.gitignore" ] || printf '*\n' > "$base/.gitignore"
-    jq -n --arg s "$slug" --arg d "$text" --arg o "$outcome" --arg c "$scope" --argjson w "$wip" --arg now "$now" '
+    put '
       {slug: $s, state: "open", direction: [{at: $now, text: $d}], outcome: $o, scope: $c, wip: $w, metric: null,
-       readings: [], rules: [], feedback: [], tasks: [], asks: [], seq: 0, created_at: $now, updated_at: $now}' > "$file"
+       readings: [], rules: [], feedback: [], tasks: [], asks: [], seq: 0, created_at: $now, updated_at: $now}' \
+      -n --arg s "$slug" --arg d "$text" --arg o "$outcome" --arg c "$scope" --argjson w "$wip" --arg now "$now"
     echo "workstream $slug: open -> $file"
     echo "workstream $slug: no metric yet. Set one with: $me metric $slug --name NAME --target N"
     ;;
@@ -137,19 +189,20 @@ case "$cmd" in
     # A queued task was cleared to start under the old direction and rules. It must be checked again before it
     # starts, so it leaves the queue until it is proposed again (which re-tiers it) or the owner accepts it.
     held=$(jq '[.tasks[] | select(.state == "later" and .held_by == "wip")] | length' "$file")
-    save ".$key += [{at: \$now, text: \$t}] | (.tasks[] | select(.state == \"later\" and .held_by == \"wip\")) |= (.held_by = \"recheck\")" --arg t "$text"
+    save ".$key += [{at: \$now, text: \$t}] | (.tasks[] | select(.state == \"later\" and .held_by == \"wip\")) |= (.held_by = \"recheck\" | .held_at = \$now)" --arg t "$text"
     echo "workstream $1: $cmd recorded"
     if [ "$held" -gt 0 ]; then echo "workstream $1: $held queued task(s) held. Check each against the new $cmd, then propose it again or skip it: $(jq -r '[.tasks[] | select(.held_by == "recheck") | .id] | join(", ")' "$file")"; fi
     ;;
   metric)
     load "${1:-}"; slug="$1"; shift
-    name=""; target=""; better=up; unit=""; parts='[]'
+    name=""; target=""; better=up; unit=""; parts='[]'; user=""
     while [ $# -gt 0 ]; do
       case "$1" in
         --name) need $# "$1"; name="$2"; shift 2;;
         --target) need $# "$1"; target="$2"; shift 2;;
         --better) need $# "$1"; better="$2"; shift 2;;
         --unit) need $# "$1"; unit="$2"; shift 2;;
+        --user) need $# "$1"; user="$2"; shift 2;;
         --part) need $# "$1"
           pn="${2%:*}"; pw="${2##*:}"
           { [ "$pn" != "$2" ] && [ -n "$pn" ] && [[ "$pw" =~ $num ]]; } || die "--part takes NAME:WEIGHT"
@@ -167,10 +220,17 @@ case "$cmd" in
     had=$(jq '.readings | length' "$file")
     same=$(jq --arg n "$name" --arg b "$better" --arg u "$unit" --argjson p "$parts" \
       '.metric != null and .metric.name == $n and .metric.better == $b and .metric.unit == $u and .metric.parts == $p' "$file")
+    # An easier target or another metric would let a stream close without moving, so a change needs the owner's words.
+    moved=$(jq --argjson same "$same" --argjson t "$target" '.metric != null and (($same | not) or .metric.target != $t)' "$file")
+    if [ "$moved" = true ] && [ -z "$user" ]; then
+      die "workstream '$slug' already has a metric ($(jq -r '"\(.metric.name), target \(.metric.target)"' "$file")). Only the owner changes it: --user \"<their words>\"" 1
+    fi
     save '{name: $n, target: $t, better: $b, unit: $u, parts: $p} as $new
+      | (if $moved then .metric_changes = ((.metric_changes // []) + [{at: $now, from: .metric, to: $new, user: $user}]) else . end)
       | if $same or (.readings | length) == 0 then . else .readings_archive = ((.readings_archive // []) + [{metric: .metric, replaced_at: $now, readings: .readings}]) | .readings = [] end
       | .metric = $new' \
-      --arg n "$name" --argjson t "$target" --arg b "$better" --arg u "$unit" --argjson p "$parts" --argjson same "$same"
+      --arg n "$name" --argjson t "$target" --arg b "$better" --arg u "$unit" --argjson p "$parts" --argjson same "$same" \
+      --argjson moved "$moved" --arg user "$user"
     echo "workstream $slug: metric $name, target $target ($better is better)"
     if [ "$same" != true ] && [ "$had" -gt 0 ]; then echo "workstream $slug: the metric changed, so its $had earlier reading(s) were archived. Take a new reading."; fi
     ;;
@@ -233,7 +293,8 @@ case "$cmd" in
     if [ -n "$recheck" ]; then
       # Proposed again after a change of direction or rules: the tier given now replaces the old clearance.
       save '(.tasks[] | select(.id == $id)) |= (.tier = $tier | .source = $source | .state = $state | .rechecked_at = $now
-          | (if $why != "" then .why = $why else . end) | (if $moves != "" then .moves = $moves else . end) | del(.held_by)
+          | (if $why != "" then .why = $why else . end) | (if $moves != "" then .moves = $moves else . end) | del(.held_by, .held_at)
+          | (if $state == "suggested" then .suggested_at = $now else . end)
           | (if $state == "active" then .started_at = $now | .self_started = true else . end)
           | (if $held != "" then .held_by = $held else . end))' \
         --arg id "$recheck" --arg tier "$tier" --arg source "$source" --arg why "$why" --arg moves "$moves" --arg state "$state" --arg held "$held"
@@ -263,14 +324,14 @@ case "$cmd" in
       accept)
         [ "$st" != active ] || die "task $id is already active" 1
         open_only "$slug"
-        save '(.tasks[] | select(.id == $id)) |= (.state = "active" | .started_at = $now | .accepted_at = $now | del(.held_by))' --arg id "$id"
+        save '(.tasks[] | select(.id == $id)) |= (.state = "active" | .started_at = $now | .accepted_at = $now | del(.held_by, .held_at))' --arg id "$id"
         echo "started $id: accepted by the owner"
         jq -r '([.tasks[] | select(.state == "active")] | length) as $n | if $n > .wip then "note: \($n) active tasks, over the limit of \(.wip)" else empty end' "$file";;
       later)
-        save '(.tasks[] | select(.id == $id)) |= (.state = "later" | .held_by = "owner")' --arg id "$id"
+        save '(.tasks[] | select(.id == $id)) |= (.state = "later" | .held_by = "owner" | del(.held_at))' --arg id "$id"
         echo "saved $id for later"; promote;;
       skip)
-        save '(.tasks[] | select(.id == $id)) |= (.state = "skipped" | .closed_at = $now | del(.held_by))' --arg id "$id"
+        save '(.tasks[] | select(.id == $id)) |= (.state = "skipped" | .closed_at = $now | del(.held_by, .held_at))' --arg id "$id"
         echo "skipped $id"; promote;;
     esac
     ;;
@@ -329,24 +390,21 @@ case "$cmd" in
     echo "workstream $slug: closed"
     ;;
   import)
-    data=$(cat)
     jq -e 'type == "array" and all(.[]; type == "object" and (.slug | type == "string") and (.updated_at | type == "string") and (.tasks | type == "array"))' \
       <<<"$data" >/dev/null 2>&1 || die "import needs the JSON array that 'list --json' prints" 1
-    mkdir -p "$dir"
-    [ -f "$base/.gitignore" ] || printf '*\n' > "$base/.gitignore"
     n=$(jq length <<<"$data"); i=0
     while [ "$i" -lt "$n" ]; do
       one=$(jq -c ".[$i]" <<<"$data"); i=$((i + 1))
       slug_file "$(jq -r .slug <<<"$one")"
       # The clock has whole seconds, so a local change can carry the same time as the snapshot. Anything but a
       # strictly newer snapshot keeps a local copy that differs, because an import must never undo local work.
-      if [ -f "$file" ]; then
+      if [ -f "$file" ] && sound "$file"; then
         if [ "$(jq -cS . "$file")" = "$(jq -cS . <<<"$one")" ]; then echo "unchanged $(jq -r .slug <<<"$one")"; continue; fi
         if [ ! "$(jq -r .updated_at <<<"$one")" \> "$(jq -r .updated_at "$file")" ]; then
           echo "kept $(jq -r .slug <<<"$one"): the local copy is newer or as new"; continue
         fi
       fi
-      jq . <<<"$one" > "$file.tmp" && mv "$file.tmp" "$file"
+      put '$one' -n --argjson one "$one"
       echo "imported $(jq -r .slug <<<"$one")"
     done
     ;;
@@ -374,9 +432,10 @@ case "$cmd" in
             started: [.tasks[] | select(.state == "active" and (.self_started // false) and (.started_at | new)) | {id, title, why, moves}],
             doing: (if $since == "" then [.tasks[] | select(.state == "active" and (.self_started // false | not)) | {id, title}] else [] end),
             needs_you: [needs[] | select(.at | new)],
+            held: [.tasks[] | select(.held_by == "recheck" and ((.held_at // .at) | new)) | {id, title}],
             idle: (([.tasks[] | select(.state == "active")] | length) == 0 and (met | not)),
             measured: ((.readings | last | .at // "") | . != "" and new) }
-        | select($since == "" or (.done + .started + .needs_you | length) > 0 or .measured) ]')
+        | select($since == "" or (.done + .started + .needs_you + .held | length) > 0 or .measured) ]')
     if [ "$json" = 1 ]; then echo "$out"; exit 0; fi
     jq -r "$MET"'.[] |
       "## \(.stream): \(.direction)",
@@ -390,6 +449,7 @@ case "$cmd" in
       (.needs_you[] | "Needs you (\(.kind)): \(.id) \(.text)"
          + (if (.moves // "") != "" then ". Moves the metric: \(.moves)" else "" end)
          + (if (.options // "") != "" then " [\(.options)]" else "" end)),
+      (.held[] | "Held: \(.id) \(.title). Queued before the last change of direction or rules; checked again before it starts."),
       (if .idle then "Idle: no active task and the target is not met." else empty end),
       ""' <<<"$out"
     ;;
