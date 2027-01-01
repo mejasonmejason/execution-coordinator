@@ -62,7 +62,7 @@ bash "$W" measure signups 3.1 --note "analytics export, 7 days to 2027-01-04"   
 - **Measure on a clock.** Take a reading at least weekly and after every task that claimed to move the metric. Say where the number came from in `--note`. A reading you cannot reproduce is not a reading.
 - **Check the claim.** Each proposal says which part it moves and by how much. When its task is done, compare the next reading with that claim and write the difference on the task. Two tasks in a row that moved nothing mean the plan is wrong: stop proposing more of the same and tell the owner what you would try instead.
 - **A changed metric starts fresh.** A new name, unit, direction or set of parts archives the earlier readings, so a stream never closes on a number from its old metric. Take a new reading. A new target alone keeps them.
-- **Never game it.** Do not change how the metric is measured, narrow what it counts, or pick a flattering time window to reach the target. A change to the metric is the owner's decision.
+- **Never game it.** Do not change how the metric is measured, narrow what it counts, or pick a flattering time window to reach the target. A change to the metric or its target is the owner's decision, and the script refuses one without `--user "<their words>"`.
 
 ## Propose, then keep going
 
@@ -116,7 +116,7 @@ The owner answers in one place: the coordinator session, or the inbox (below). R
 |---|---|
 | A one-word answer to an ask | `answer <slug> <ask id> "<their words>"`, then continue the blocked work. |
 | Yes to a suggested task | `accept`. No, not now: `later`. No: `skip`. |
-| New or changed direction | `steer`, then re-check every active and suggested task against it. Skip what no longer fits, and say so. `steer` and `rule` take queued tasks out of the queue: propose each one again with the tier it has now, or skip it. |
+| New or changed direction | `steer`, then re-check every active and suggested task against it. Skip what no longer fits, and say so. `steer` and `rule` take queued tasks out of the queue: propose each one again with the tier it has now, or skip it. The brief lists them as Held, and the sweep runs each through the start check again. |
 | "You can always do X" | `rule`, in their words. It covers only what it names. |
 | "This could have waited", "good catch", "you missed X" | `feedback could-wait`, `good-call` or `missed` with their reason. The reason becomes a standing rule for the next interrupt. |
 | Pause, resume, stop | `pause`, `resume`, `close --user`. A paused stream proposes nothing and is not in the brief. |

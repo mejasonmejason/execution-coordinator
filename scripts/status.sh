@@ -20,7 +20,7 @@
 # A pr, paths or run_id change clears the verdict. PR forms (URL, owner/repo#N) and path order are normalized
 # first. --branch, --worktree, --base-sha and --note never clear it. On an accepted dispatch the gate does not
 # run again, and pr, paths and run_id changes are refused unless --state moves it out of accepted.
-# Writes hold a lock directory (.coordinator/.lock). A dispatch update that finds the record changed since it
+# Writes hold a lock file (.coordinator/.lock). A dispatch update that finds the record changed since it
 # read it exits 5 ("dispatch changed; retry"). COORD_LOCK_TRIES sets the lock wait in 0.1s tries (default 100;
 # 0 means one try). A lock still held after that is reported as held (exit 1); removing it is safe only when no writer is running.
 set -euo pipefail
@@ -50,18 +50,20 @@ session_id() {
   echo "${CLAUDE_CODE_SESSION_ID:-${CODEX_THREAD_ID:-}}"
 }
 current() { if [ -f "$file" ]; then cat "$file"; else echo '{}'; fi; }
-# Lock: mkdir is atomic (no flock on macOS). A write holds it for milliseconds, so a lock that outlasts
+# Lock: a file the shell creates with noclobber, which opens it with O_EXCL, so one process wins (no flock on macOS).
+# Not mkdir: the Rust coreutils in Ubuntu 25.10 and later let two mkdir calls both succeed (#121). A write
+# holds it for milliseconds, so a lock that outlasts
 # COORD_LOCK_TRIES tries of 0.1s (default 100; 0 means one try) is held by a slow writer or left by a stopped process.
 # Keep these lines the same in status.sh and ready.sh.
 locked="" tmp=""
 lock() {
   local i=0; [ -w "$dir" ] || { echo "${0##*/}: cannot lock: $dir is not writable" >&2; return 1; }
-  until mkdir "$dir/.lock" 2>/dev/null; do
+  until (set -C; : > "$dir/.lock") 2>/dev/null; do
     i=$((i + 1)); [ "$i" -lt "${COORD_LOCK_TRIES:-100}" ] || { echo "${0##*/}: .coordinator/.lock is still held (a stopped process may have left it); if no status.sh or ready.sh is running, remove it (rm -r .coordinator/.lock) and retry" >&2; return 1; }
     sleep 0.1
   done; locked=1
 }
-unlock() { [ -z "$locked" ] || rm -rf "$dir/.lock"; locked=""; }
+unlock() { [ -z "$locked" ] || rm -f "$dir/.lock"; locked=""; }
 trap '[ -z "$tmp" ] || rm -f "$tmp" "$tmp.err"; unlock' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM
 # Atomic write under the lock: jq program and args, applied to the current file. Returns 1 when the lock is not
 # taken, 5 when the program halts with code 10 (the record changed), 2 for any other jq error.
@@ -88,7 +90,9 @@ case "${1:-}" in
     if [ "$state" = done ]; then
       # A workstream is not finished because its tasks ran out (references/workstreams.md). While one is open, the
       # session is waiting or has a next task to propose; it is not done.
-      open_ws=$(for f in "$dir"/workstreams/*.json; do if [ -f "$f" ]; then jq -r 'select(.state == "open") | .slug' "$f" 2>/dev/null || true; fi; done | paste -sd, -)
+      open_ws=$(for f in "$dir"/workstreams/*.json; do if [ -f "$f" ]; then
+        # An empty or damaged file may be an open stream, so it counts as one.
+        jq -ers 'if length == 1 and (.[0] | type == "object" and has("slug")) then .[0] | if .state == "open" then .slug else "" end else error("damaged") end' "$f" 2>/dev/null || echo "$(basename "$f" .json) (damaged file)"; fi; done | sed '/^$/d' | paste -sd, -)
       [ -z "$open_ws" ] || { echo "status.sh: open workstream(s): $open_ws. Propose their next tasks, or set waiting with the next check. Only a closed or paused workstream lets the session be done." >&2; exit 1; }
     fi
     recheck=10; busy=""

@@ -14,6 +14,7 @@ Every lesson that code can check needs an offline, fixture-backed `gh` case in `
 - Your own next check (rule in the SKILL.md event loop): never rely only on the sweeper, and offset your trigger from the sweeper schedule.
 - When the audit exits 3, report the PR as unreadable. Read the comments through REST: `gh api --paginate repos/O/R/pulls/N/comments`, `.../issues/N/comments` and `.../pulls/N/reviews`. Thread resolution then stays unverified. Retry GraphQL after its reset (`gh api rate_limit`). When two audits conflict, prefer the one with more owed items.
 - Owed replies (rule in the SKILL.md event loop): standing authority is under operating authority in SKILL.md, and held replies under the `human-gate` rule in the keep-alive reference.
+- Never lock with `mkdir`. The Rust coreutils (Ubuntu 25.10 and later, so `ubuntu-latest` too) check first and then create, and report success when another process won: two winners in 30 of 1,500 races, and a lost write in CI. Use the shell's noclobber create, `(set -C; : > lock)`, which had none. A lost write also looks like a refused one when a test drops the output, so count both (#121).
 - Filter or transform large tool output. Never ask for a word-for-word copy, because it wastes context and copies errors.
 - Change one automation setting at a time. Verify two runs before calling it done, because a single run can pass by chance.
 - For paginated JSON, use `gh api --paginate --jq` and print one element per line, because `--paginate` alone concatenates JSON documents that most parsers reject.

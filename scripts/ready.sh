@@ -30,18 +30,20 @@ set -uo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
-# Lock: mkdir is atomic (no flock on macOS). A write holds it for milliseconds, so a lock that outlasts
+# Lock: a file the shell creates with noclobber, which opens it with O_EXCL, so one process wins (no flock on macOS).
+# Not mkdir: the Rust coreutils in Ubuntu 25.10 and later let two mkdir calls both succeed (#121). A write
+# holds it for milliseconds, so a lock that outlasts
 # COORD_LOCK_TRIES tries of 0.1s (default 100; 0 means one try) is held by a slow writer or left by a stopped process.
 # Keep these lines the same in status.sh and ready.sh.
 locked="" tmp="" rtmp=""
 lock() {
   local i=0; [ -w "$dir" ] || { echo "${0##*/}: cannot lock: $dir is not writable" >&2; return 1; }
-  until mkdir "$dir/.lock" 2>/dev/null; do
+  until (set -C; : > "$dir/.lock") 2>/dev/null; do
     i=$((i + 1)); [ "$i" -lt "${COORD_LOCK_TRIES:-100}" ] || { echo "${0##*/}: .coordinator/.lock is still held (a stopped process may have left it); if no status.sh or ready.sh is running, remove it (rm -r .coordinator/.lock) and retry" >&2; return 1; }
     sleep 0.1
   done; locked=1
 }
-unlock() { [ -z "$locked" ] || rm -rf "$dir/.lock"; locked=""; }
+unlock() { [ -z "$locked" ] || rm -f "$dir/.lock"; locked=""; }
 trap '[ -z "$tmp" ] || rm -rf "$tmp"; [ -z "$rtmp" ] || rm -f "$rtmp"; unlock' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM
 tok="$$.$RANDOM$RANDOM.$(date +%s)"  # this run's token on the dispatch verdict
 # record VERDICT_JSON [own]: store the verdict and this run's token on dispatch $key, under the lock. With "own" it

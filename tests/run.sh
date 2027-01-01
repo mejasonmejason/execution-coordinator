@@ -680,6 +680,15 @@ t "$(sj '.dispatches.bw.note // "none"')" none "lock: nothing written while lock
 COORD_LOCK_TRIES=3 "$ready" --key bw >/dev/null 2>&1; t $? 3 "lock: ready.sh --key exits 3 when it cannot record the verdict"
 [ -d "$R/.coordinator/.lock" ]; t $? 0 "lock: a writer never removes a lock it did not take"
 rmdir "$R/.coordinator/.lock"
+# The Rust coreutils mkdir can report success on a folder another process just made. This stub always does, so a lock
+# that trusts mkdir lets a second writer in (#121).
+FM=$(mktemp -d); printf '#!/bin/sh\n/bin/mkdir "$@" 2>/dev/null\nexit 0\n' > "$FM/mkdir"; chmod +x "$FM/mkdir"
+: > "$R/.coordinator/.lock"
+t "$(cd "$R" && PATH="$FM:$PATH" COORD_LOCK_TRIES=0 bash "$st" set active "second writer" >/dev/null 2>&1; echo $?)" 1 "lock: status.sh does not trust mkdir for its lock"
+[ -f "$R/.coordinator/.lock" ]; t $? 0 "lock: the holder's lock file is still there"
+rm -f "$R/.coordinator/.lock"
+t "$(grep -c 'mkdir "$dir/.lock"' "$S/scripts/ready.sh" "$S/scripts/status.sh" "$S/scripts/workstream.sh" | awk -F: '{n+=$2} END {print n}')" 0 "lock: no script locks with mkdir"
+t "$(grep -hc '^  until (set -C; : > "$dir/.lock") 2>/dev/null; do$' "$S/scripts/ready.sh" "$S/scripts/status.sh" "$S/scripts/workstream.sh" | paste -sd, -)" "1,1,1" "lock: all three scripts take the lock the same way"
 COORD_LOCK_TRIES=0 "$st" dispatch bw --note y >/dev/null 2>&1; t $? 0 "lock: COORD_LOCK_TRIES=0 makes one try and takes a free lock"
 t "$(sj .dispatches.bw.note)" y "lock: the write lands once the lock is removed"
 # Review of v11.2: a failed final rename must not report success, and READY's temp file must be exclusive.
@@ -1474,9 +1483,9 @@ hasnt "$inbox" "Email past leads" "ws: the inbox leaves out closed streams"
 t "$(bash "$ws" inbox "$WS2"; echo $?)" 0 "ws: an inbox with no streams is empty, not an error"
 # PR #120 review: readings belong to the metric that produced them, and an import never undoes a same-second change.
 w new lat "Keep the page fast" >/dev/null; w metric lat --name signup-rate --target 5 --unit % >/dev/null; w measure lat 3 >/dev/null
-w metric lat --name signup-rate --target 6 --unit % >/dev/null
+w metric lat --name signup-rate --target 6 --unit % --user "aim for 6" >/dev/null
 t "$(jq -r '[.metric.target, (.readings | length)] | join(",")' "$WS/.coordinator/workstreams/lat.json")" "6,1" "ws: a new target alone keeps the readings"
-has "$(w metric lat --name p95-latency --target 100 --better down --unit ms)" "1 earlier reading(s) were archived" "ws: a changed metric says its old readings were archived"
+has "$(w metric lat --name p95-latency --target 100 --better down --unit ms --user "track latency instead")" "1 earlier reading(s) were archived" "ws: a changed metric says its old readings were archived"
 t "$(jq -r '[(.readings | length), .readings_archive[0].metric.name, .readings_archive[0].readings[0].value] | join(",")' "$WS/.coordinator/workstreams/lat.json")" "0,signup-rate,3" "ws: old readings are kept under the metric that produced them"
 has "$(w brief)" "Metric: p95-latency, target 100ms, not measured yet." "ws: a reading of the old metric is never shown as the new one"
 t "$(w close lat >/dev/null; echo $?)" 1 "ws: a stream cannot close on a reading of its old metric"
@@ -1503,8 +1512,52 @@ out=$(w measure err - --part api=0.0004 --part web=0.0004)
 hasnt "$out" "Target met" "ws: a composed value is not rounded into meeting its target"
 t "$(jq '.readings[0].value' "$WS/.coordinator/workstreams/err.json")" 0.0004 "ws: a composed reading keeps its precision"
 t "$(w close err >/dev/null; echo $?)" 1 "ws: a stream four times over its target cannot close"
-w metric err --name third --target 1 --part a:1 --part b:1 --part c:1 >/dev/null
+w metric err --name third --target 1 --part a:1 --part b:1 --part c:1 --user "switch it" >/dev/null
 has "$(w measure err - --part a=0.1 --part b=0.1 --part c=0.1)" "third 0.1 of target 1" "ws: float noise is rounded for display only"
+# Bugs found after PR #120 merged. Each case failed on that release.
+NOW=2027-01-06T08:00:00Z; w new par "Parallel writers" --wip 50 >/dev/null
+said=$( (for i in $(seq 1 20); do COORD_LOCK_TRIES=900 w propose par "task $i" --tier in-direction & done; wait) | grep -c '^started ')
+t "$said" 20 "ws: 20 writers at once all get their turn"
+t "$(jq -r '[.seq, (.tasks | length), ([.tasks[].id] | unique | length)] | join(",")' "$WS/.coordinator/workstreams/par.json")" "20,20,20" "ws: 20 writers at once lose no task and share no id"
+t "$(ls -A "$WS/.coordinator/workstreams" | grep -vc '[.]json$')" 0 "ws: no lock or temp file is left behind"
+mkdir "$WS/.coordinator/workstreams/.lock"
+out=$(COORD_LOCK_TRIES=0 w steer par "x"); rc=$?
+t "$rc" 1 "ws: a held lock refuses the write"; t "$(jq '.direction | length' "$WS/.coordinator/workstreams/par.json")" 1 "ws: a refused write changes nothing"; has "$out" "still held" "ws: the refusal names the lock"
+t "$(PATH="$FM:$PATH" COORD_LOCK_TRIES=0 w steer par "x" >/dev/null; echo $?)" 1 "ws: the lock does not trust mkdir"
+t "$(COORD_LOCK_TRIES=0 w brief >/dev/null; echo $?)" 0 "ws: reading needs no lock"
+t "$(ls -d "$WS/.coordinator/workstreams/.lock" | wc -l | tr -d ' ')" 1 "ws: a refused writer leaves the other writer's lock alone"
+rmdir "$WS/.coordinator/workstreams/.lock"
+snap3=$(w list --json); : > "$WS/.coordinator/workstreams/par.json"
+t "$(w steer par "x" >/dev/null; echo $?)" 1 "ws: a damaged stream file is refused, not rewritten"
+has "$(w brief)" "par.json is damaged" "ws: the brief says a stream is damaged instead of leaving it out silently"
+DN=$(mktemp -d); (cd "$DN" && git init -q && mkdir -p .coordinator/workstreams && : > .coordinator/workstreams/cut.json)
+out=$(cd "$DN" && bash "$st" set done "all merged" 2>&1); rc=$?
+t "$rc" 1 "ws: a damaged stream file does not let the session be done"; has "$out" "cut (damaged file)" "ws: the refusal names the damaged stream"; rm -rf "$DN"
+has "$(w import <<<"$snap3")" "imported par" "ws: an import restores a damaged stream"
+w metric par --name rate --target 5 >/dev/null; w measure par 1 >/dev/null
+t "$(w metric par --name rate --target 1 >/dev/null; echo $?)" 1 "ws: a target does not change without the owner's words"
+t "$(w close par >/dev/null; echo $?)" 1 "ws: a stream cannot close by lowering its own target"
+t "$(w metric par --name other --target 1 >/dev/null; echo $?)" 1 "ws: a metric is not replaced without the owner's words"
+t "$(w metric par --name rate --target 5 >/dev/null; echo $?)" 0 "ws: setting the same metric again is not a change"
+w metric par --name rate --target 4 --user "4 is enough" >/dev/null
+t "$(jq -r '.metric_changes[0] | [.from.target, .to.target, .user] | join(",")' "$WS/.coordinator/workstreams/par.json")" "5,4,4 is enough" "ws: a metric change records the old and new target and the owner's words"
+w new tiny "Rare errors" >/dev/null; w metric tiny --name r --target 0.0000001 --better down --part a:1 --part b:1 >/dev/null
+out=$(w measure tiny - --part a=0.0000004 --part b=0.0000004); rc=$?
+t "$rc" 0 "ws: a very small composed reading is recorded"
+hasnt "$out" "Target met" "ws: a very small reading above its target does not meet it"
+has "$(w measure tiny 0.0000000004)" "r 4" "ws: a very small reading is not shown as 0"
+w new rq "Improve the site" --wip 1 >/dev/null; w propose rq "Mobile nav" --tier in-direction >/dev/null; w propose rq "Desktop header" --tier in-direction >/dev/null
+NOW=2027-01-06T09:00:00Z; w steer rq "Mobile only" >/dev/null
+has "$(w brief)" "Held: t2 Desktop header" "ws: the brief shows a queued task held by a steer"
+has "$(w brief --since 2027-01-06T08:30:00Z)" "Held: t2 Desktop header" "ws: the next check-in shows it too"
+NOW=2027-01-06T10:00:00Z; w propose rq "Desktop header" --tier new-scope >/dev/null
+has "$(w brief --since 2027-01-06T09:30:00Z)" "Needs you (new-scope): t2 Desktop header" "ws: a re-checked task that now needs the owner is in the next check-in"
+NOW=2027-01-06T08:00:00Z; SAME=$(mktemp -d)
+for c in a b; do mkdir -p "$SAME/$c/web"; (cd "$SAME/$c/web" && git init -q && COORD_NOW=$NOW bash "$ws" new launch x && COORD_NOW=$NOW bash "$ws" ask launch "Approve launch?") >/dev/null; done
+inbox=$(bash "$ws" inbox "$SAME/a" "$SAME/b" "$SAME/a/web")
+t "$(grep -c 'Approve launch?' <<<"$inbox")" 2 "ws: the same question in two repos with one folder name stays two rows"
+has "$inbox" "/a/web/launch" "ws: two repos with one folder name show their full paths"
+rm -rf "$SAME" "$FM"
 unset NOW; rm -rf "$WS" "$WS2"
 
 # ---- workflow graphs: offline dry runs ------------------------------------------------------------------------

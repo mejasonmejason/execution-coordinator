@@ -61,7 +61,7 @@ The verdict follows these rules:
 - A re-check of a merged PR keeps the stored verdict and its outcome when the PR head is the head that verdict checked.
 - On an `accepted` dispatch, later updates such as `--note` skip the gate, and `ready.sh --key` keeps the verdict. A `--pr`, `--paths` or `--run-id` change is refused until `--state` moves the dispatch out of `accepted`.
 
-Both scripts write under the `.coordinator/.lock` directory:
+Both scripts write under the `.coordinator/.lock` file:
 
 - A dispatch update that finds the record changed while it ran exits 5. Run it again.
 - A script waits up to `COORD_LOCK_TRIES` tries of 0.1 seconds for the lock (default 100; 0 means one try). A lock still held after that is either a slow live writer or left over from a stopped process. Check that no `status.sh` or `ready.sh` process is running (`pgrep -f '[s]tatus\.sh|[r]eady\.sh'`). The brackets matter: an unbracketed `pgrep -f` run inside a `bash -c` wrapper matches the wrapper's own command line, so the lock would never look stale. Run the check as its own command: a wrapper that also names one of the scripts (for example `status.sh … || pgrep -f …`) matches itself again, so there exclude the checking shell's own pid (`pgrep -f '[s]tatus\.sh|[r]eady\.sh' | grep -vx "$$"`) (learning/2026-12-16.md). Only then remove the lock (`rm -r .coordinator/.lock`) and run the command again; removing it under a live writer defeats the mutual exclusion.
