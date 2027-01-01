@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Keep-alive status and dispatch records for execution-coordinator.
 #   status.sh set <active|waiting|human-gate|done> "<next action>" [--recheck MINUTES] [--busy MINUTES]
+#                                           done is refused (exit 1) while a workstream is open (scripts/workstream.sh)
 #   status.sh get
 #   status.sh dispatch                      list dispatch records
 #   status.sh dispatch <key> [--state running|awaiting-acceptance|accepted|rejected|abandoned]
@@ -84,6 +85,12 @@ case "${1:-}" in
     state="${2:-}"; next="${3:-}"; shift 3 || true
     case "$state" in active|waiting|human-gate|done) ;; *) echo "status.sh: state must be active|waiting|human-gate|done" >&2; exit 2;; esac
     [ -n "$next" ] || { echo "status.sh: next action required" >&2; exit 2; }
+    if [ "$state" = done ]; then
+      # A workstream is not finished because its tasks ran out (references/workstreams.md). While one is open, the
+      # session is waiting or has a next task to propose; it is not done.
+      open_ws=$(for f in "$dir"/workstreams/*.json; do if [ -f "$f" ]; then jq -r 'select(.state == "open") | .slug' "$f" 2>/dev/null || true; fi; done | paste -sd, -)
+      [ -z "$open_ws" ] || { echo "status.sh: open workstream(s): $open_ws. Propose their next tasks, or set waiting with the next check. Only a closed or paused workstream lets the session be done." >&2; exit 1; }
+    fi
     recheck=10; busy=""
     while [ $# -gt 0 ]; do
       case "$1" in

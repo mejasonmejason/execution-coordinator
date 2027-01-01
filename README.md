@@ -12,11 +12,12 @@ A skill for Claude and Codex that acts as a control tower for multi-PR engineeri
 | `scripts/ready.sh` | Checks the READY fence for one PR on one head SHA. Exit 0 ready, 1 not ready, 3 unreadable. |
 | `scripts/pr-threads.sh` | Lists review feedback as ACTION, AWAITING or UNSENT. Falls back to REST where GitHub GraphQL is refused. |
 | `scripts/status.sh` | Keeps a session's status, busy lease and dispatch records. |
+| `scripts/workstream.sh` | Keeps workstreams: the owner's direction, a headline metric with its parts and readings, tasks by tier, asks, the brief, the cross-repo inbox and the coordinator's own score. |
 | `hooks/claude-merge-gate.sh` | PreToolUse hook for Claude Code and Codex. Blocks a merge unless `ready.sh` passes. |
 | `hooks/claude-stop-hook.sh` | Stop hook for Claude Code and Codex. Keeps the owning session working while its status is active. |
 | `hooks/session-start.sh` | SessionStart hook for Claude Code and Codex. While a coordination is in progress, it tells a new, resumed or compacted session the state and to read the skill and ledger first. Otherwise it prints nothing. |
-| `references/` | Detail that `SKILL.md` loads only when a task needs it. `references/automations.md` is the automation kit every coordinator installs at kickoff. |
-| `workflows/coord-sweep.js` | The sweep as a graph: discover, audit each PR, a fresh-context skeptic for every READY claim, actions computed in code, a completeness critic. Read-only. |
+| `references/` | Detail that `SKILL.md` loads only when a task needs it. `references/automations.md` is the automation kit every coordinator installs at kickoff. `references/workstreams.md` is how a coordinator takes direction, proposes its own tasks and reports results against a metric. |
+| `workflows/coord-sweep.js` | The sweep as a graph: discover, audit each PR, a fresh-context skeptic for every READY claim, a proposer per open workstream, actions computed in code, a completeness critic. Read-only. |
 | `workflows/learning-loop.js` | The daily learning loop as a graph: one scout per source, a skeptic per source, a proposer and a critic. Read-only; the calling session writes the report, PR and email. |
 | `learning/` | Daily learning reports (`learning/<date>.md`), the index, and `state.json` (URLs already reported). |
 | `tests/workflows.mjs` | Offline dry runs of `workflows/*.js` against a stub `agent()`. `tests/run.sh` runs it. |
@@ -45,7 +46,7 @@ Every merge to `main` runs `.github/workflows/skill.yml`. It runs the tests and 
 ## Test
 
 ```bash
-bash tests/run.sh   # 1084 cases, offline; exit 0 when all pass
+bash tests/run.sh   # 1209 cases, offline; exit 0 when all pass
 ```
 
 Run the suite before and after every change. A rule that a script can enforce gets a test case.
@@ -66,3 +67,4 @@ Run the suite before and after every change. A rule that a script can enforce ge
 | v10 | Codex support. The hooks run unchanged under Codex hooks. `status.sh` takes the session owner from the nearest `claude` or `codex` process, so an id inherited from a parent agent does not win. `SKILL.md` §0a maps executors, resume, sandbox network, hooks and reply markers to Codex. CI checks `agents/openai.yaml`. Diagrams in `docs/OVERVIEW.md`. |
 | v11 | The description is narrower and in the third person. `SKILL.md` fits the 5,000-token budget, and detail moved to `references/`. Section numbers no longer jump, and hard rules give their reasons. Model evals live in `evals/`. CI checks for drift: size budget, reference links, `agents/openai.yaml` limits and the README test count. |
 | v12 | Prompts to loops to graphs. `references/automations.md` gives every coordinator, project ones included, an automation kit at kickoff: sweeper, PR watch, post-merge verify, backlog sync in GitHub Issues, daily email digest to the owner (never a team chat), weekly retro, and one account-wide daily learning loop that emails a report and opens proposal PRs. The sweep and the learning loop are workflow graphs in `workflows/` with typed node outputs and verifier nodes, dry-run tested offline. |
+| v13 | Graphs to workstreams. The owner gives direction once per workstream; the coordinator proposes tasks, starts the ones inside that direction, keeps going when they finish, and brings back results and decisions in a morning brief and check-ins. Every workstream works toward one headline metric that can be composed from lower-level metrics, and the coordinator has its own score. `scripts/workstream.sh` keeps the records and enforces the tiers; the sweep graph has a proposer per stream. |

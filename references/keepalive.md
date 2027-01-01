@@ -23,6 +23,7 @@ You must read this at the kickoff of any coordination and on every resume, as SK
 ## Bundled tools
 
 - `scripts/status.sh`: session status, busy lease and dispatch records.
+- `scripts/workstream.sh`: workstreams, their metrics, tasks, asks and the brief.
 - `scripts/ready.sh`: the READY check for one PR on one head.
 - `scripts/pr-threads.sh`: the review-thread audit.
 - `hooks/claude-stop-hook.sh` (keep-alive), `hooks/claude-merge-gate.sh` (merge gate) and `hooks/session-start.sh` (re-orients a new, resumed or compacted session).

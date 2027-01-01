@@ -1368,6 +1368,145 @@ has "$PS" 'Record the trunk commit before the first merge' "refs: the post-stack
 has "$(cat "$S/references/merging.md")" 'Before the first merge of a stack or batch, record the trunk commit' "refs: merging.md records the trunk commit before the first merge"
 t "$(grep -rn 'code-review[^`]*origin/main\.\.\.HEAD' "$S/references" "$S/SKILL.md" | wc -l | tr -d ' ')" 0 "refs: no /code-review runs origin/main...HEAD, which is empty after landing"
 
+# ---- workstreams: direction, tiers, metrics, brief (references/workstreams.md) --------------------------------
+ws="$S/scripts/workstream.sh"
+WS=$(mktemp -d); WS2=$(mktemp -d)
+(cd "$WS" && git init -q && git -c user.email=t@example.com -c user.name=t commit -q --allow-empty -m init)
+w() { (cd "$WS" && COORD_NOW="${NOW:-2027-01-04T08:00:00Z}" bash "$ws" "$@" 2>&1); }
+wj() { jq -r "$1" "$WS/.coordinator/workstreams/grow.json"; }
+t "$(cd "$WS2" && bash "$ws" list >/dev/null 2>&1; echo $?)" 2 "ws: refuses to run outside a git repository"
+t "$(w new Bad_Slug "x" >/dev/null; echo $?)" 2 "ws: a slug with capitals or underscores is refused"
+t "$(w new grow "" >/dev/null; echo $?)" 2 "ws: a stream needs the owner's direction"
+out=$(w new grow "Get more signups from the landing page" --scope "landing page" --wip 2)
+has "$out" "no metric yet" "ws: a new stream says it has no metric"
+t "$(cat "$WS/.coordinator/.gitignore")" "*" "ws: the state directory is git-ignored"
+t "$(cd "$WS" && git status --porcelain | wc -l | tr -d ' ')" 0 "ws: stream files never show up in git status"
+t "$(w new grow "again" >/dev/null; echo $?)" 1 "ws: a second stream with the same slug is refused"
+t "$(w measure grow 3 >/dev/null; echo $?)" 1 "ws: a reading needs a metric first"
+t "$(w metric grow --name rate >/dev/null; echo $?)" 2 "ws: a metric needs a numeric target"
+t "$(w metric grow --name rate --target 5 --part a:0 >/dev/null; echo $?)" 2 "ws: a part needs a weight above 0"
+w metric grow --name signup-rate --target 5 --unit % --part visit-to-start:1 --part start-to-finish:3 >/dev/null
+t "$(wj '.metric.parts | length')" 2 "ws: a metric keeps its lower-level parts"
+t "$(w measure grow - --part visit-to-start=4 >/dev/null; echo $?)" 1 "ws: a composed reading needs every part"
+t "$(w measure grow - --part visit-to-start=4 --part other=1 >/dev/null; echo $?)" 1 "ws: a reading refuses a part the metric does not have"
+has "$(w measure grow - --part visit-to-start=4 --part start-to-finish=2)" "signup-rate 2.5% of target 5%" "ws: the headline value is the weighted mean of its parts"
+t "$(wj '.readings[0].parts["start-to-finish"]')" 2 "ws: a reading keeps its part values"
+t "$(w measure grow abc >/dev/null; echo $?)" 2 "ws: a reading must be a number"
+t "$(w propose grow "x" --tier maybe >/dev/null; echo $?)" 2 "ws: a proposal needs a known tier"
+has "$(w propose grow "Shorten the form" --tier in-direction --why "drop-off at step 2" --moves "+1 start-to-finish")" "started t1" "ws: a task inside the direction starts without an accept"
+t "$(wj '.tasks[0].self_started')" true "ws: a self-started task is marked, so the brief can report it"
+has "$(w propose grow "Shorten the form on mobile" --tier in-direction)" "started t2" "ws: a different title is a new task"
+w skip grow t2 >/dev/null
+has "$(w propose grow "  shorten the FORM " --tier in-direction)" "duplicate of t1" "ws: the same title in another case or spacing is a duplicate"
+has "$(w propose grow "Fix the slow hero image" --tier in-direction)" "started t3" "ws: a second in-direction task starts while there is room"
+has "$(w propose grow "Add social proof" --tier in-direction)" "queued t4" "ws: an in-direction task over the limit is queued, not started"
+t "$(wj '[.tasks[] | select(.state == "active")] | length')" 2 "ws: active tasks never pass the limit by themselves"
+out=$(w propose grow "Rewrite the pricing page" --tier in-direction --source fetched)
+has "$out" "suggested t5 (new-scope)" "ws: a task from fetched text never starts by itself"
+has "$out" "from fetched text" "ws: the proposal says why it waits"
+has "$(w propose grow "Email past leads" --tier human-only)" "suggested t6 (human-only)" "ws: a human-only task waits for the owner"
+has "$(w propose grow "Add a blog" --tier new-scope)" "suggested t7 (new-scope)" "ws: new scope waits for the owner"
+has "$(w ask grow "Keep the phone field?" --options "keep|drop")" "asked a8" "ws: an ask gets an id"
+t "$(w close grow >/dev/null; echo $?)" 1 "ws: a stream below its target cannot be closed without the owner"
+has "$(w close grow)" "not finished" "ws: the refusal says the stream is not finished"
+full=$(w brief)
+has "$full" "Metric: signup-rate 2.5% of 5%" "ws: the brief leads each stream with its metric"
+has "$full" "Started without asking: t1 Shorten the form. Why: drop-off at step 2" "ws: the brief reports what started without asking, with the reason"
+has "$full" "Needs you (human-only): t6 Email past leads" "ws: the brief lists what needs the owner"
+has "$full" "Needs you (ask): a8 Keep the phone field? [keep|drop]" "ws: an ask shows its one-word answers"
+hasnt "$full" "Add social proof" "ws: a queued task is not in the brief"
+t "$(NOW=2027-01-04T09:00:00Z w brief --since 2027-01-04T08:30:00Z)" "" "ws: a check-in with nothing new prints nothing"
+NOW=2027-01-04T12:00:00Z
+out=$(w done grow t1 "PR o/r#5 merged")
+has "$out" "started t4 (queued" "ws: finishing a task starts the oldest queued one"
+t "$(w done grow t1 "again" >/dev/null; echo $?)" 1 "ws: a finished task cannot be finished twice"
+t "$(w done grow t3 >/dev/null; echo $?)" 2 "ws: done needs a result"
+t "$(w answer grow a9 x >/dev/null; echo $?)" 1 "ws: an unknown ask cannot be answered"
+w answer grow a8 drop >/dev/null
+has "$(w accept grow t5)" "started t5: accepted by the owner" "ws: the owner's accept starts a waiting task"
+has "$(w accept grow t7)" "over the limit of 2" "ws: an accept over the limit still starts and says so"
+has "$(w later grow t6)" "saved t6 for later" "ws: the owner can save a task for later"
+w done grow t3 "PR o/r#6 merged" >/dev/null; w done grow t4 "PR o/r#7 merged" >/dev/null; w done grow t5 "PR o/r#8 merged" >/dev/null
+t "$(wj '.tasks[] | select(.id == "t6") | .state')" later "ws: a task the owner saved for later is never started by the queue"
+w feedback grow could-wait "the phone field could have waited for the morning brief" >/dev/null
+has "$(wj '.rules[-1].text')" "(could-wait) the phone field" "ws: feedback with a reason becomes a standing rule"
+t "$(w feedback grow loud >/dev/null; echo $?)" 2 "ws: feedback needs a known kind"
+has "$(w measure grow 3.1 --note "after the form change")" "(was 2.5)" "ws: a new reading shows the previous one"
+since=$(w brief --since 2027-01-04T10:00:00Z)
+has "$since" "Done: t1 Shorten the form. PR o/r#5 merged" "ws: a check-in reports what finished since the last one"
+has "$since" "Done: t4 Add social proof. PR o/r#7 merged" "ws: a check-in reports a queued task that started and finished"
+hasnt "$since" "Email past leads" "ws: a check-in does not repeat an older ask"
+sc=$(w score)
+t "$(jq -r '[.self_started, .proposals_accepted, .proposals_skipped, .tasks_done, .asks_open] | join(",")' <<<"$sc")" "4,2,0,4,0" "ws: the score counts starts, accepts, skips, finished tasks and open asks"
+t "$(jq -r '[.ask_wait_hours_median, .interrupts_could_wait, .streams_improving, .streams_with_trend] | join(",")' <<<"$sc")" "4,1,1,1" "ws: the score measures ask wait, needless interrupts and the metric trend"
+t "$(jq -r '.accept_rate' <<<"$sc")" 1 "ws: the accept rate leaves out in-direction tasks"
+has "$(w done grow t7 "PR o/r#9 merged")" "no active task and the target is not met" "ws: a stream that ran out of tasks below its target asks for proposals"
+has "$(w pause grow)" "paused" "ws: a stream can be paused"
+t "$(w propose grow "More" --tier in-direction >/dev/null; echo $?)" 1 "ws: a paused stream takes no proposal"
+t "$(w brief)" "" "ws: a paused stream is not in the brief"
+w resume grow >/dev/null
+w new ops "Keep errors low" >/dev/null; w metric ops --name error-rate --target 1 --better down >/dev/null; w measure ops 0.4 >/dev/null
+has "$(w list)" "error-rate 0.4 of 1 met" "ws: a lower-is-better metric is met at or below its target"
+has "$(w close ops)" "closed" "ws: a stream at its target can be closed"
+t "$(w steer ops "more" >/dev/null; w pause ops >/dev/null; echo $?)" 1 "ws: a closed stream cannot be paused"
+has "$(w close grow --user "stop, good enough")" "closed" "ws: the owner's word closes a stream below its target"
+t "$(wj '.closed_by.user')" "stop, good enough" "ws: the close records the owner's words"
+t "$(w list --json | jq 'length')" 2 "ws: list --json returns every stream for the sweep graph"
+t "$(cd "$WS" && bash "$st" set done "all merged" >/dev/null 2>&1; echo $?)" 0 "ws: with every stream closed the session can be done"
+snap=$(w list --json)
+t "$(cd "$WS2" && git init -q && bash "$ws" import <<<"$snap" | grep -c '^imported ')" 2 "ws: a fresh checkout restores every stream from the ledger mirror"
+t "$(cd "$WS2" && bash "$ws" list --json | jq -c 'map(.slug)')" '["grow","ops"]' "ws: imported streams read back the same"
+(cd "$WS2" && COORD_NOW=2027-02-01T00:00:00Z bash "$ws" steer ops "newer local line" >/dev/null 2>&1)
+has "$(cd "$WS2" && bash "$ws" import <<<"$snap")" "kept ops: the local copy is newer" "ws: an import never overwrites a newer local stream"
+t "$(cd "$WS2" && bash "$ws" import <<<'{"slug":"x"}' >/dev/null 2>&1; echo $?)" 1 "ws: an import of anything but the list output is refused"
+t "$(cd "$WS2" && bash "$ws" import <<<'[{"slug":"../evil","updated_at":"x","tasks":[]}]' >/dev/null 2>&1; echo $?; ls "$WS2/.coordinator" | grep -c evil)" "2
+0" "ws: an import with a path in the slug writes nothing"
+rm -rf "$WS2/.git" "$WS2/.coordinator"
+w new two "Second stream" >/dev/null; w propose two "Ship it to prod" --tier human-only >/dev/null; NOW=2027-01-03T00:00:00Z w ask two "Which region?" >/dev/null
+out=$(cd "$WS" && bash "$st" set done "all merged" 2>&1); rc=$?
+t "$rc" 1 "ws: a session with an open workstream cannot be marked done"
+has "$out" "open workstream(s): two" "ws: the refusal names the open stream"
+t "$(cd "$WS" && bash "$st" set waiting "next check-in" --recheck 180 >/dev/null 2>&1; echo $?)" 0 "ws: an open workstream still allows waiting"
+inbox=$(bash "$ws" inbox "$WS" "$(dirname "$WS")" "$WS2")
+t "$(wc -l <<<"$inbox" | tr -d ' ')" 2 "ws: the inbox lists each open item once, even when directories overlap"
+has "$(sed -n 1p <<<"$inbox")" "Which region?" "ws: the inbox puts asks before proposals"
+hasnt "$inbox" "Email past leads" "ws: the inbox leaves out closed streams"
+t "$(bash "$ws" inbox "$WS2"; echo $?)" 0 "ws: an inbox with no streams is empty, not an error"
+# PR #120 review: readings belong to the metric that produced them, and an import never undoes a same-second change.
+w new lat "Keep the page fast" >/dev/null; w metric lat --name signup-rate --target 5 --unit % >/dev/null; w measure lat 3 >/dev/null
+w metric lat --name signup-rate --target 6 --unit % >/dev/null
+t "$(jq -r '[.metric.target, (.readings | length)] | join(",")' "$WS/.coordinator/workstreams/lat.json")" "6,1" "ws: a new target alone keeps the readings"
+has "$(w metric lat --name p95-latency --target 100 --better down --unit ms)" "1 earlier reading(s) were archived" "ws: a changed metric says its old readings were archived"
+t "$(jq -r '[(.readings | length), .readings_archive[0].metric.name, .readings_archive[0].readings[0].value] | join(",")' "$WS/.coordinator/workstreams/lat.json")" "0,signup-rate,3" "ws: old readings are kept under the metric that produced them"
+has "$(w brief)" "Metric: p95-latency, target 100ms, not measured yet." "ws: a reading of the old metric is never shown as the new one"
+t "$(w close lat >/dev/null; echo $?)" 1 "ws: a stream cannot close on a reading of its old metric"
+snap2=$(w list --json)
+has "$(w import <<<"$snap2")" "unchanged lat" "ws: importing an identical snapshot changes nothing"
+w propose lat "Compress the hero image" --tier in-direction >/dev/null
+has "$(w import <<<"$snap2")" "kept lat: the local copy is newer or as new" "ws: a snapshot from the same second never overwrites a local change"
+t "$(jq -r '[.seq, (.tasks | length)] | join(",")' "$WS/.coordinator/workstreams/lat.json")" "1,1" "ws: the task and its id survive a same-second import"
+# PR #120 second review: queued tasks after a steer, the check-in boundary, composed precision.
+w new q "Improve the site" --wip 1 >/dev/null
+w propose q "Fix mobile nav" --tier in-direction >/dev/null; w propose q "Redesign desktop header" --tier in-direction >/dev/null
+has "$(w steer q "Mobile only; do not change desktop")" "1 queued task(s) held" "ws: a steer takes queued tasks out of the queue"
+hasnt "$(w done q t1 "PR o/r#20 merged")" "started t2" "ws: a task queued under the old direction does not start after a steer"
+t "$(jq -r '.tasks[1] | [.state, .held_by] | join(",")' "$WS/.coordinator/workstreams/q.json")" "later,recheck" "ws: the held task waits for a re-check"
+has "$(w propose q "redesign desktop header" --tier new-scope)" "suggested t2 (new-scope): checked again" "ws: proposing a held task again re-tiers it"
+w propose q "Fix mobile footer" --tier in-direction >/dev/null; w propose q "Fix mobile search" --tier in-direction >/dev/null
+has "$(w rule q "Never touch search without asking")" "held" "ws: a new standing rule also holds queued tasks"
+has "$(w propose q "Fix mobile search" --tier in-direction)" "queued t4: checked again" "ws: a held task that still fits goes back to the queue"
+has "$(w done q t3 "PR o/r#21 merged")" "started t4" "ws: a re-checked task starts when there is room"
+NOW=2027-01-05T10:01:00Z; w ask q "Ship on Friday?" >/dev/null
+has "$(w brief --since 2027-01-05T10:01:00Z)" "Ship on Friday?" "ws: an ask in the same second as the last brief is in the next check-in"
+w new err "Keep errors rare" >/dev/null; w metric err --name error-rate --target 0.0001 --better down --part api:1 --part web:1 >/dev/null
+out=$(w measure err - --part api=0.0004 --part web=0.0004)
+hasnt "$out" "Target met" "ws: a composed value is not rounded into meeting its target"
+t "$(jq '.readings[0].value' "$WS/.coordinator/workstreams/err.json")" 0.0004 "ws: a composed reading keeps its precision"
+t "$(w close err >/dev/null; echo $?)" 1 "ws: a stream four times over its target cannot close"
+w metric err --name third --target 1 --part a:1 --part b:1 --part c:1 >/dev/null
+has "$(w measure err - --part a=0.1 --part b=0.1 --part c=0.1)" "third 0.1 of target 1" "ws: float noise is rounded for display only"
+unset NOW; rm -rf "$WS" "$WS2"
+
 # ---- workflow graphs: offline dry runs ------------------------------------------------------------------------
 # tests/workflows.mjs runs each workflows/*.js against a stub agent() and checks the graph's plain-code routing.
 # Its PASS/FAIL lines and its TOTAL fold into this suite's totals. Node is required; without it this is one FAIL.
