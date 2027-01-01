@@ -14,6 +14,7 @@ Own delivery: kick off → plan → dispatch → drive to MERGE → deploy and v
 - Before work from a Claude Code cloud session, drive Codex or call `send_message`: [cloud-and-codex.md](references/cloud-and-codex.md).
 - Before you discover PRs, message a task owner, refute a finding, run a feedback procedure, audit comments or reply: [pr-inventory-and-feedback.md](references/pr-inventory-and-feedback.md).
 - Before any dispatch (repeated units above all), placement choice, test change, acceptance review, test plan, running an installer or other downloaded code, or any validation or verification: [delegation-and-validation.md](references/delegation-and-validation.md).
+- Skip otherwise: [learning-loop.md](references/learning-loop.md), only to run the learning loop; [version-notes.md](references/version-notes.md), only if `claude --version` is below 2.1.354.
 - Before you run `ready.sh` or the merge gate, chase reviews, push or merge a stack, handle a queue failure, or touch the next PR after a merge: [merging.md](references/merging.md).
 
 ## Operating model
@@ -98,8 +99,6 @@ Independent tasks in sequence waste parallel time.
 
 ## PR feedback rules
 
-Reuse your harness's review and CI-fix commands; these rules still apply.
-
 1. Read the comment and code. Choose `apply`, `verify-then-skip` (cite the commit), `skip-with-reason`, `decline` (explain, ask the author to confirm) or `needs-human`. Explain every non-`apply` reply.
 2. **Idempotency:** trust GitHub. Skip threads last answered with the agent marker, but unresolved still means AWAITING.
 3. One bot answer per finding; answer again only for new findings. After two replies to one finding, change approach. Batch fixes into one push.
@@ -135,7 +134,7 @@ Merge stacks bottom-up, and run the post-merge checks before touching the next P
 
 ## Dispatch and acceptance
 
-Each executor gets one task, branch, worktree and PR. Its brief quotes the agent contract and the guardrail and keep-alive rules it needs. Send rule changes inline to live executors and require confirmation, because live sessions do not reload skills. Use fresh executors for independent work. Resume one for its first fixes; replace it when its context is unreliable or it stalls.
+Each executor gets one task, branch, worktree and PR. Its brief quotes the agent contract and the guardrail and keep-alive rules it needs. Send rule changes inline to live executors and require confirmation, because live sessions do not reload skills. Resume one for its first fixes; replace it when its context is unreliable or it stalls.
 
 **Record every dispatch** with `scripts/status.sh dispatch`; on completion set `--state awaiting-acceptance` with its PR, which `ready.sh --key` reads. Accept only when:
 
@@ -168,9 +167,9 @@ On each PR, child, hosted-run, backlog or user event: reconcile remote state, ro
 
 Each session owns `.coordinator/status.json`, set by `scripts/status.sh` to `active`, `waiting`, `human-gate` or `done` (keepalive.md). Set status at the start and before ending every turn. Never end a turn `active` without working, or use `waiting` or `human-gate` to dodge work, because the hook and sweeper trust the status.
 
-Report at once after any push, agent failure, conflict, CI failure, resolved blocker, READY or MERGE, merge, deploy change, new blocking task or required user action. Tool calls, internal messages and ledger edits are not visible updates. Sweeps report only changes.
+Report at once in this session after any push, agent failure, conflict, CI failure, resolved blocker, READY or MERGE, merge, deploy change, new blocking task or required user action. Sweeps report only changes.
 
-Link evidence with real URLs from tools or records. Never guess a URL, because a wrong link points at wrong evidence; write `link unavailable` plus the identifier. Local paths are not web links. During long commands, executors checkpoint to their task at least every 10 minutes.
+Link evidence with real URLs from tools or records. Never guess a URL, because a wrong link points at wrong evidence; write `link unavailable` plus the identifier. During long commands, executors checkpoint to their task at least every 10 minutes.
 
 Audit comments with `scripts/pr-threads.sh` before PR reports, READY, handoffs or "answered" claims, and reply through REST with the agent marker.
 

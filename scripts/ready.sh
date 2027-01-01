@@ -154,18 +154,23 @@ jq -r --arg sha "$sha" '
      elif $ms == "unstable" then "W non-required checks are failing (mergeable_state unstable)"
      else empty end)' "$tmp/pr" > "$tmp/v" || unreadable "could not evaluate the PR state"
 
-# Required checks: classic branch protection, then rulesets. Unreadable -> null -> every check counts as required.
+# Required checks: classic branch protection, then rulesets. When neither names a check, or the rulesets cannot be read,
+# the list is null and every check counts as required. $known keeps the names that were read, so a required check
+# that never reported is still missed.
 classic=$(api "$R/branches/$base_enc/protection/required_status_checks" --jq '[(.contexts // [])[], ((.checks // [])[] | .context)]' 2>/dev/null) || classic=null
-rules=$(api "$R/rules/branches/$base_enc" --paginate --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[]?.context' 2>/dev/null) || rules=""
-required=$(jq -cn --argjson c "${classic:-null}" --arg r "$rules" '
+rules_ok=true
+rules=$(api "$R/rules/branches/$base_enc" --paginate --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[]?.context' 2>/dev/null) || { rules=""; rules_ok=false; }
+known=$(jq -cn --argjson c "${classic:-null}" --arg r "$rules" '
   ($r | split("\n") | map(select(. != ""))) as $rr
   | if $c == null and ($rr | length) == 0 then null else (($c // []) + $rr | unique) end')
+required=$known; [ "$rules_ok" = true ] || required=null
 
 api "$R/commits/$head/check-runs?per_page=100" --paginate \
   --jq '.check_runs[] | {name, status, conclusion, started_at, html_url, title: (if (.output | type) == "object" then .output.title else null end)}' > "$tmp/runs" 2> "$tmp/err" \
   || unreadable "check runs: $(head -c 300 "$tmp/err")"
-api "$R/commits/$head/status" --jq '.statuses[] | {context, state, target_url}' > "$tmp/sts" 2>/dev/null || : > "$tmp/sts"
-jq -rn --slurpfile runs "$tmp/runs" --slurpfile sts "$tmp/sts" --argjson req "$required" \
+api "$R/commits/$head/status?per_page=100" --paginate --jq '.statuses[] | {context, state, target_url}' > "$tmp/sts" 2> "$tmp/err" \
+  || unreadable "commit statuses: $(head -c 300 "$tmp/err")"
+jq -rn --slurpfile runs "$tmp/runs" --slurpfile sts "$tmp/sts" --argjson req "$required" --argjson known "$known" \
       --argjson ap "$allow_pending" --arg h9 "${head:0:9}" '
   def isreq($n): $req == null or ($req | index($n)) != null;
   ( ($runs | group_by(.name) | map(max_by(.started_at // ""))
@@ -178,7 +183,7 @@ jq -rn --slurpfile runs "$tmp/runs" --slurpfile sts "$tmp/sts" --argjson req "$r
     + ($sts | map({name: .context, url: .target_url,
                state: (if .state == "success" then "pass" elif .state == "pending" then "pending" else "fail" end)}))
   ) as $checks
-  | ( ($req // [])[] | select(. as $n | ($checks | map(.name) | index($n)) == null)
+  | ( ($known // [])[] | select(. as $n | ($checks | map(.name) | index($n)) == null)
       | "B required check \"\(.)\" has not reported on \($h9)" ),
     ( $checks[]
       | (if .url then " (\(.url))" else "" end) as $u
@@ -239,8 +244,8 @@ api "$R/pulls/$num/files?per_page=100" --paginate --jq '.[] | .filename' > "$tmp
     (if $prodreq and $prod == null then "B production-targeted change (\(if ($pt | length) > 0 then $pt[0:3] | join(", ") else "title" end)) has no production run posted; run it in production and post the output before merge" else empty end)
 ' "$tmp/ev" >> "$tmp/v" || echo "B could not evaluate environment evidence; fail closed" >> "$tmp/v"
 
-# Scope and tamper flags from the PR file list.
-api "$R/pulls/$num/files?per_page=100" --paginate --jq '.[] | {filename, status}' > "$tmp/files" 2> "$tmp/err" \
+# Scope and tamper flags from the PR file list. A rename removes its old path, so both paths count as changed.
+api "$R/pulls/$num/files?per_page=100" --paginate --jq '.[] | {filename, status, previous_filename}' > "$tmp/files" 2> "$tmp/err" \
   || unreadable "file list: $(head -c 300 "$tmp/err")"
 jq -rs --arg globs "$paths" '
   def globre: . as $g
@@ -248,17 +253,19 @@ jq -rs --arg globs "$paths" '
     | gsub("\\*\\*/"; "\u0001") | gsub("\\*\\*"; "\u0002") | gsub("\\*"; "[^/]*") | gsub("\\?"; "[^/]")
     | gsub("\u0001"; "(?:.*/)?") | gsub("\u0002"; ".*")
     | "^" + . + (if ($g | endswith("/")) then ".*" else "" end) + "$";
+  def istest: test("(^|/)(__tests__|tests?|spec|e2e)/|\\.(test|spec)\\.[cm]?[jt]sx?$|_test\\.(go|py)$|(^|/)test_[^/]+\\.py$");
+  def moved: if .status == "renamed" then (.previous_filename // empty) else empty end;
   ($globs | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != ""))) as $g
   | ($g | map(globre)) as $res
   | (if ($g | length) > 0 then
-       [ .[].filename | select(. as $f | any($res[]; . as $re | $f | test($re)) | not) ] as $out
+       [ .[] | (.filename, moved) | select(. as $f | any($res[]; . as $re | $f | test($re)) | not) ] as $out
        | if ($out | length) > 0 then
            "B out-of-scope files (\($out | length)) vs brief paths [\($g | join(", "))]: \($out[0:15] | join(", "))\(if ($out | length) > 15 then " ..." else "" end)"
          else empty end
      else empty end),
-    ([ .[] | select(.status == "removed" and (.filename | test("(^|/)(__tests__|tests?|spec|e2e)/|\\.(test|spec)\\.[cm]?[jt]sx?$|_test\\.(go|py)$|(^|/)test_[^/]+\\.py$"))) | .filename ]
+    ([ .[] | if .status == "removed" then .filename | select(istest) elif (.filename | istest) then empty else moved | select(istest) end ]
      | if length > 0 then "W tests deleted: \(.[0:10] | join(", ")) (confirm each is intended, not a weakened gate)" else empty end),
-    ([ .[] | .filename | select(test("^\\.github/(workflows/|CODEOWNERS)|(^|/)(jest|vitest|playwright|karma|babel)\\.config\\.|(^|/)(\\.eslintrc[^/]*|eslint\\.config\\.[^/]+|tsconfig[^/]*\\.json|codecov\\.ya?ml|\\.coveragerc|pytest\\.ini|setup\\.cfg|tox\\.ini|\\.golangci\\.ya?ml|ruff\\.toml)$")) ]
+    ([ .[] | (.filename, moved) | select(test("^\\.github/(workflows/|CODEOWNERS)|(^|/)(jest|vitest|playwright|karma|babel)\\.config\\.|(^|/)(\\.eslintrc[^/]*|eslint\\.config\\.[^/]+|tsconfig[^/]*\\.json|codecov\\.ya?ml|\\.coveragerc|pytest\\.ini|setup\\.cfg|tox\\.ini|\\.golangci\\.ya?ml|ruff\\.toml)$")) ]
      | if length > 0 then "W CI/test/lint config changed: \(.[0:10] | join(", ")) (confirm no check was weakened)" else empty end)
 ' "$tmp/files" >> "$tmp/v" || unreadable "file list: could not check the scope (an entry without a filename?)"
 

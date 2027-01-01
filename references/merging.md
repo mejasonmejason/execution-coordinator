@@ -18,7 +18,7 @@ You must read this before you run `scripts/ready.sh` or the merge gate, chase re
 
 - Trunk has required status checks and required reviews. CODEOWNERS routes reviews.
 - Use the merge queue when the repo has one. Otherwise use `gh pr merge --auto --squash` (or the repo's method) once merge authority is recorded.
-- Pass the checked head with every merge: `gh pr merge --match-head-commit <sha>`, or the `sha` field of the REST merge call. A direct merge then refuses a head nobody verified. Auto-merge and queues do not pin later pushes, so hold pushes until the merge lands.
+- Pass the checked head with every merge: `gh pr merge --match-head-commit <sha>`, or the `sha` field of the REST merge call. A direct merge then refuses a head nobody verified. Auto-merge and queues do not pin later pushes, so hold pushes until the merge lands. Neither refuses a missing approval when the credential belongs to an admin with a bypass: the REST merge then succeeds with no warning (PR #120 merged that way, with a review still running). So run `scripts/ready.sh` on the exact head right before the call and treat its BLOCK as the refusal. `current_user_can_bypass` in `repos/O/R/rulesets/ID` shows whether the credential can bypass.
 - On a stack, auto-merge and fix bots run only on the bottom PR. Restacks and merges stay with the stack owner.
 
 ## What `scripts/ready.sh` checks
@@ -32,9 +32,9 @@ It blocks on:
 - a required check that is failing, missing or pending (`--allow-pending` permits pending);
 - a latest review that requests changes;
 - owed or unsent replies, or an audit it cannot read;
-- changed files outside the owned `--paths`.
+- changed files outside the owned `--paths`. A rename counts with both its old and its new path.
 
-Branch protection and rulesets supply the required checks. If that list is unreadable, the script warns and counts every reported check as required.
+Branch protection and rulesets supply the required checks. If no list names a check, or the rulesets cannot be read, the script warns and counts every reported check as required. Unreadable check runs, commit statuses, reviews or file lists exit 3, which is never READY.
 
 It warns on failing non-required checks, deleted tests, changed CI, test or lint config, a head that does not descend from the dispatch base, and a Claude Approvals run that ended neutral.
 
@@ -56,7 +56,7 @@ The gate refuses `gh pr merge --admin`, even with an override, because it skips 
 
 Request human review last, because reviewers pinged while the PR still changes start to mute it. Keep the PR in draft while iterating. Mark it ready and request reviewers only when everything else is done: acceptance review passed, every comment answered, required CI green, and the change verified in dev, and in staging when the repo deploys there before merge. A push that changes behavior after the request repeats that verification.
 
-**Capacity.** Per repo, keep at most 5 of our ready (non-draft) PRs awaiting review; Count them per repo and flag repos over 5 (advisory). Over 5, land or close one before marking another ready. Each coordinator names one landing priority and queues the rest.
+**Capacity.** Per repo, keep at most 5 of our ready (non-draft) PRs awaiting review (advisory). Over 5, land or close one before marking another ready. Each coordinator names one landing priority and queues the rest.
 
 On a stack, prepare PRs for review bottom-up. Mark a PR ready or request its reviewers only after every PR below it is green on its current head, has its verification posted on the PR, is out of draft and has reviewers. A green upper PR waits, and its status names the lower PR it waits on. Reviewers of an upper PR cannot judge its diff before its base. The stack owner keeps this order even when several executors work on one stack.
 
@@ -83,7 +83,7 @@ After a downstack merge, prune the merged entries from the stack. Where the repo
 
 Before the first merge of a stack or batch, record the trunk commit (`git rev-parse origin/main`) in the ledger; the post-stack review in delegation-and-validation.md runs from it. Merge stacks bottom-up. After each merge, retarget or restack the next PR onto the current trunk, wait for CI on the new base, and recheck the base. Never merge into a branch that is merged or about to merge, because those commits never reach trunk.
 
-In a Claude Code cloud session, a PR in a stack cannot merge through `PUT repos/O/R/pulls/N/merge` (it returns 403). Merge it with `PUT repos/O/R/pulls/N/merge-async`, bottom PR first. This call merges every PR in the stack up to and including N, so all of them must be READY first. The merge gate checks this call. The response gives a uuid and `expected_head_sha`: check that the SHA is the head that READY checked, then read `GET repos/O/R/pulls/N/merge-async/UUID` until it shows `merged`. After that the next PR has the default branch as its base; wait for its CI on the new base before you merge it.
+In a Claude Code cloud session, a PR in a stack merges only through `PUT repos/O/R/pulls/N/merge-async`, bottom PR first. One call merges every PR up to and including N, so all of them must be READY first. The calls and checks are in the "PR stacks" row of cloud-and-codex.md.
 
 ## Merge-queue failures
 

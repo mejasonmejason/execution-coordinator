@@ -724,6 +724,33 @@ cp "$STUB_DIR/pr.bak" "$STUB_DIR/pr.json"; acc bz; t $? 4 "progress: accepted re
 # Scope and review reads fail closed.
 echo '[{"filename":"evil/x.sh","status":"modified"},{"status":"modified"}]' > "$STUB_DIR/files.json"
 "$ready" "$U" --paths "src/**" >/dev/null 2>&1; t $? 3 "scope: a file entry without a filename is unreadable"
+# A rename removes the old path, so the old path is in scope terms a changed file too.
+echo '[{"filename":"src/b.ts","previous_filename":"secrets/b.ts","status":"renamed"}]' > "$STUB_DIR/files.json"
+out=$("$ready" "$U" --paths "src/**" 2>&1); rc=$?
+t "$rc" 1 "scope: a file renamed from outside the brief paths blocks"; has "$out" "secrets/b.ts" "scope: the block names the old path"
+echo '[{"filename":"src/b.ts","previous_filename":"src/a.ts","status":"renamed"}]' > "$STUB_DIR/files.json"
+hasnt "$("$ready" "$U" --paths "src/**" 2>&1)" "out-of-scope" "scope: a rename inside the brief paths passes"
+echo '[{"filename":"src/b.ts","previous_filename":"secrets/b.ts","status":"copied"}]' > "$STUB_DIR/files.json"
+hasnt "$("$ready" "$U" --paths "src/**" 2>&1)" "out-of-scope" "scope: a copy leaves its source alone, so the source is not a changed file"
+echo '[{"filename":"src/old.ts","previous_filename":"tests/a.test.ts","status":"renamed"}]' > "$STUB_DIR/files.json"
+has "$("$ready" "$U" 2>&1)" "tests deleted: tests/a.test.ts" "scope: a test renamed to a non-test file warns as deleted"
+echo '[{"filename":"tests/b.test.ts","previous_filename":"tests/a.test.ts","status":"renamed"}]' > "$STUB_DIR/files.json"
+hasnt "$("$ready" "$U" 2>&1)" "tests deleted" "scope: a test renamed to another test file does not warn"
+echo '[{"filename":"old/ci.txt","previous_filename":".github/workflows/ci.yml","status":"renamed"}]' > "$STUB_DIR/files.json"
+has "$("$ready" "$U" 2>&1)" "config changed: .github/workflows/ci.yml" "scope: a workflow renamed out of .github/workflows warns"
+# What READY cannot read never counts as clean.
+fixtures; echo '[]' > "$STUB_DIR/files.json"; rm "$STUB_DIR/rules.json"
+setj runs.json '.check_runs += [{"name":"lint","status":"completed","conclusion":"failure","started_at":"2026-01-01T00:00:00Z","html_url":"u/lint"}]'
+out=$("$ready" "$U" 2>&1); rc=$?
+t "$rc" 1 "rules: with unreadable rulesets a failing check blocks, because it may be required"
+has "$out" "BLOCK check failed: lint" "rules: the block names the failing check"; has "$out" "required-check list unreadable" "rules: the verdict says the list was unreadable"
+setj runs.json '.check_runs = []'
+has "$("$ready" "$U" 2>&1)" 'required check "build" has not reported' "rules: a required check the readable list names is still missed when it has not reported"
+fixtures; echo '[]' > "$STUB_DIR/files.json"; rm "$STUB_DIR/status.json"
+"$ready" "$U" >/dev/null 2>&1; t $? 3 "statuses: unreadable commit statuses are unreadable, never READY"
+fixtures; echo '[]' > "$STUB_DIR/files.json"; : > "$STUB_DIR/calls.log"; "$ready" "$U" >/dev/null 2>&1
+has "$(grep '/status' "$STUB_DIR/calls.log")" "--paginate" "statuses: every page is read"
+fixtures
 echo '[]' > "$STUB_DIR/files.json"; rm "$STUB_DIR/reviews.json"
 "$ready" "$U" --paths "$ALL" >/dev/null 2>&1; t $? 3 "reviews: an unreadable review list is unreadable"
 echo '[]' > "$STUB_DIR/reviews.json"
@@ -970,6 +997,16 @@ cp "$R/.coordinator/status.json" "$STUB_DIR/st.bak"
 printf '%s\n' "echo '{\"dispatches\": 5}' > '$R/.coordinator/status.json'" > "$STUB_DIR/side.sh"
 out=$("$st" dispatch bj --state accepted 2>&1); t $? 2 "jq: a jq error in the final write exits 2"
 hasnt "$out" "dispatch changed" "jq: a jq error is not reported as dispatch changed"
+cp "$STUB_DIR/st.bak" "$R/.coordinator/status.json"
+# An empty or damaged status file must not swallow a write and report success.
+for bad in "" " " '{"state":'; do
+  printf '%s' "$bad" > "$R/.coordinator/status.json"
+  out=$(cd "$R" && bash "$st" set waiting "ci" 2>&1); rc=$?
+  t "$rc" 2 "damaged: status.sh set refuses a status file holding '$bad'"; hasnt "$out" "status: waiting" "damaged: set does not report success on '$bad'"
+  t "$(cd "$R" && bash "$st" dispatch k9 --state running >/dev/null 2>&1; echo $?)" 2 "damaged: status.sh dispatch refuses '$bad'"
+  t "$(cat "$R/.coordinator/status.json")" "$(printf '%s' "$bad")" "damaged: the file holding '$bad' is left for a person to look at"
+done
+has "$out" "damaged" "damaged: the message says the file is damaged"
 cp "$STUB_DIR/st.bak" "$R/.coordinator/status.json"
 # A ready.sh stopped by TERM removes its temp files and leaves ok=false, in progress.
 TD=$(mktemp -d)
