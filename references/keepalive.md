@@ -161,8 +161,9 @@ A cloud session keeps no home folder, and the skill's path differs between machi
 # Usage, from .claude/settings.json or .codex/hooks.json: coordinator.sh <session-start|stop|gate>
 # The hook reads the harness JSON on stdin; this script passes stdin through untouched.
 # Search order: $COORD_SKILL_DIR, this repo if it is the skill itself, ~/.claude/skills,
-# claude.ai synced skills (cloud sessions), ~/.agents/skills (Codex). The first copy that ships the
-# requested hook wins. With no copy installed, session-start and stop exit 0, so a session never breaks, and
+# claude.ai synced skills and plugins (cloud sessions), ~/.agents/skills (Codex). The first copy that ships the
+# requested hook wins. A replaced plugin can stay on disk beside its successor, whose folder ends in ~g2, ~g3 and
+# so on, so the highest number wins. With no copy installed, session-start and stop exit 0, so a session never breaks, and
 # gate exits 2 on a merge, because nothing can check it. A command that names no merge passes.
 # session-start and stop print nothing unless <repo>/.coordinator/status.json shows a coordination in progress.
 set -u
@@ -177,8 +178,14 @@ case "${1:-}" in
      exit 1 ;;
 esac
 root=$(git rev-parse --show-toplevel 2>/dev/null || true)
+plugin='' newest=0
+for dir in "${HOME:-}"/.claude/plugins/synced/*/*/skills/execution-coordinator; do
+  n=${dir%/skills/*}; n=${n##*~g}
+  case $n in ''|*[!0-9]*) n=1 ;; esac
+  [ -f "$dir/hooks/$file" ] && [ "$n" -gt "$newest" ] && newest=$n plugin=$dir
+done
 for dir in "${COORD_SKILL_DIR:-}" "$root" "${HOME:-}/.claude/skills/execution-coordinator" \
-           "${HOME:-}"/.claude/skills/synced/*/execution-coordinator "${HOME:-}/.agents/skills/execution-coordinator"; do
+           "${HOME:-}"/.claude/skills/synced/*/execution-coordinator "$plugin" "${HOME:-}/.agents/skills/execution-coordinator"; do
   [ -n "$dir" ] && [ -f "$dir/hooks/$file" ] && grep -qs '^name: execution-coordinator$' "$dir/SKILL.md" \
     && exec bash "$dir/hooks/$file"
 done

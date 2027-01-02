@@ -1102,6 +1102,17 @@ gh pr view 5 --json mergeable
 gh api repos/o/r/pulls/5/merged
 git commit -m "docs: explain the pr merge step"
 CASES
+# Cloud sessions can hold the skill as a synced plugin. A replaced one stays beside its successor (~g2, ~g3 ..).
+PS="$E0/.claude/plugins/synced/acct"
+for v in "execution-coordinator 9" "execution-coordinator~g2 7" "execution-coordinator~g10 0"; do
+  d="$PS/${v% *}/skills/execution-coordinator"; mkdir -p "$d/hooks"; printf 'name: execution-coordinator\n' > "$d/SKILL.md"
+  printf 'cat > /dev/null; exit %s\n' "${v#* }" > "$d/hooks/claude-merge-gate.sh"
+done
+rs gate "$(hj 'gh pr merge 5')"; t $? 0 "resolver: the newest synced plugin runs the gate (g10 over g2)"
+rm -rf "$PS/execution-coordinator~g10"; rs gate "$(hj 'gh pr merge 5')"; t $? 7 "resolver: a replaced plugin copy does not win"
+rm "$PS/execution-coordinator~g2/skills/execution-coordinator/hooks/claude-merge-gate.sh"
+rs gate "$(hj 'gh pr merge 5')"; t $? 9 "resolver: a plugin copy without the hook is skipped"
+rm -rf "$E0/.claude"; rs gate "$(hj 'gh pr merge 5')"; t $? 2 "resolver: with the plugin copies gone a merge blocks again"
 rs session-start "$(hj x)"; t $? 0 "resolver: no skill copy, session-start exits 0"
 rs stop '{"hook_event_name":"Stop"}'; t $? 0 "resolver: no skill copy, stop exits 0"
 rs gaet "$(hj 'gh pr merge 5')"; t $? 2 "resolver: a mistyped argument blocks a tool call"
