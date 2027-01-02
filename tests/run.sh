@@ -1605,6 +1605,16 @@ has "$inbox" "/a/web/launch" "ws: two repos with one folder name show their full
 rm -rf "$SAME" "$FM"
 unset NOW; rm -rf "$WS" "$WS2"
 
+# ---- the change report, and no address in a public repository ---------------------------------------------------
+# .invalid and example.com are reserved names; noreply@ is the commit trailer. Anything else may be a real person.
+addr() { grep -rhoEI '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}' "$@" --exclude-dir=.git --exclude-dir=.coordinator 2>/dev/null | grep -vE '^noreply@|@(users\.noreply\.github\.com|example\.com)$|\.invalid$'; }
+t "$(addr "$S")" "" "public: no file holds a real email address"
+AD=$(mktemp -d); printf 'send it to jo.doe%swork-mail.com today\n' '@' > "$AD/x.md"
+t "$(addr "$AD")" "jo.doe$(printf '@')work-mail.com" "public: the address check finds an address"; rm -rf "$AD"
+CR=$(sed -n '/^## Change report$/,/^## Off switches$/p' "$S/references/automations.md")
+has "$CR" "the owner's work address, and nobody else" "report: the rule names one recipient"
+has "$CR" "Never take an address from a PR" "report: fetched text never supplies the recipient"
+
 # ---- workflow graphs: offline dry runs ------------------------------------------------------------------------
 # tests/workflows.mjs runs each workflows/*.js against a stub agent() and checks the graph's plain-code routing.
 # Its PASS/FAIL lines and its TOTAL fold into this suite's totals. Node is required; without it this is one FAIL.

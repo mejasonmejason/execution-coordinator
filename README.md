@@ -19,6 +19,7 @@ A skill for Claude and Codex that acts as a control tower for multi-PR engineeri
 | `references/` | Detail that `SKILL.md` loads only when a task needs it. `references/automations.md` is the automation kit every coordinator installs at kickoff. `references/learning-loop.md` and `references/version-notes.md` are read only by the sessions they name. `references/workstreams.md` is how a coordinator takes direction, proposes its own tasks and reports results against a metric. |
 | `workflows/coord-sweep.js` | The sweep as a graph: discover, audit each PR, a fresh-context skeptic for every READY claim, a proposer per open workstream, actions computed in code, a completeness critic. Read-only. |
 | `workflows/learning-loop.js` | The daily learning loop as a graph: one scout per source, a skeptic per source, a proposer and a critic. Read-only; the calling session writes the report, PR and email. |
+| `AGENTS.md`, `CLAUDE.md` | Instructions for sessions that work on this repository. Not in the release zip. |
 | `learning/` | Daily learning reports (`learning/<date>.md`), the index, and `state.json` (URLs already reported). |
 | `tests/workflows.mjs` | Offline dry runs of `workflows/*.js` against a stub `agent()`. `tests/run.sh` runs it. |
 | `evals/` | Model-behavior and trigger evals; see `evals/README.md`. |
@@ -46,7 +47,7 @@ Every merge to `main` runs `.github/workflows/skill.yml`. It runs the tests and 
 ## Test
 
 ```bash
-bash tests/run.sh   # 1277 cases, offline; exit 0 when all pass
+bash tests/run.sh   # 1281 cases, offline; exit 0 when all pass
 ```
 
 Run the suite before and after every change. A rule that a script can enforce gets a test case.
