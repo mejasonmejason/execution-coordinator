@@ -3,3 +3,6 @@ evals/ export-ignore
 # Repo-local hook wiring for working on this repo; not part of the skill.
 .claude/ export-ignore
 .codex/ export-ignore
+# Instructions for sessions that work on this repo; not part of the skill.
+AGENTS.md export-ignore
+CLAUDE.md export-ignore
