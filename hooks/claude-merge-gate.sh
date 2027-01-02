@@ -21,8 +21,8 @@ ready="$here/../scripts/ready.sh"
 input=$(cat)
 # Claude Code and Codex send a string; an argv array is joined so the parser still sees `gh pr merge`.
 if ! command=$(jq -r '.tool_input.command // empty | if type == "array" then join(" ") else . end' <<<"$input" 2>/dev/null); then
-  # No jq, or input that is not JSON: the command cannot be read, so any "merge" from the command field on blocks.
-  [[ "${input#*\"command\"}" == *merge* ]] || exit 0
+  # No jq, or input that is not JSON: the command cannot be read, so a partly read command, a "merge" or a \u escape blocks.
+  rest=${input#*\"command\"}; [[ -n "$command" || "$rest" == *merge* || "$rest" == *'\u'* ]] || exit 0
   echo "[merge gate] Merge blocked: the gate could not read the hook input. Check that jq is installed and on PATH, then retry." >&2
   exit 2
 fi
@@ -161,8 +161,16 @@ segs=$(jq -rn --arg cmd "$command" --arg host "${GH_HOST:-github.com}" '
 fl='([[:space:]]+-[^[:space:]]*([[:space:]]+[^-[:space:]][^[:space:]]*)?)*'
 mentions() {
   local s=${1//$'\\\n'/}
-  tr '\n' ' ' <<<"$s" | grep -oE "(^|[^[:alnum:]_.-])gh${fl}[[:space:]]+pr${fl}[[:space:]]+merge[[:alnum:]_-]*|pulls/([^/[:space:]]+|[^/[:space:]]*(\\\$\([^)]*\)|\`[^\`]*\`)[^/[:space:]]*)/merge[[:alnum:]_-]*" \
+  tr '\n' ' ' <<<"$s" | grep -oE "(^|[^[:alnum:]_.-])gh${fl}[[:space:]]+pr${fl}[[:space:]]+merge[[:alnum:]_-]*|pulls/[^/[:space:]]+/merge[[:alnum:]_-]*" \
     | grep -cE 'merge$|/merge-async$' || true
+}
+# A substitution with spaces in the PR number (pulls/$(cat n)/merge) can never be placed, so it blocks on its own and stays out of
+# the counts above. Backticks are also code spans in prose (`pulls/5`, not `/merge`): there a backtick opens right before pulls/ and
+# the text between the spans is spaced like a sentence, so only that shape passes
+# (a span that starts before pulls/, such as `GET pulls/5`, still blocks).
+subst_path() {
+  local s=${1//$'\\\n'/} seg='[^/[:space:]]*'; s=${s//\\\`/\`}
+  tr '\n' ' ' <<<"$s" | grep -E "(^[^\`]*(\`[^\`]*\`[^\`]*)*pulls/(${seg}\`[^\`]*\`)+|pulls/${seg}\\\$\([^)]*\)|(^|[^\`])pulls/(${seg}\`[^\`]*\`)+|pulls/${seg}\`([^\`]*[^\`[:space:]]|[^\`[:space:],][^\`]*)\`)${seg}/merge(-async)?([^[:alnum:]_-]|\$)" > /dev/null
 }
 nested=false; sum=0; targets=""
 while IFS=$'\t' read -r bad t seg; do
@@ -171,7 +179,7 @@ while IFS=$'\t' read -r bad t seg; do
   if [ "$t" != null ]; then targets+="$t"$'\n'; allow=1; else allow=0; fi
   { [ "$bad" = true ] || [ "$m" -gt "$allow" ]; } && nested=true
 done <<<"$segs"
-if [ "$nested" = true ] || [ "$(mentions "$command")" -gt "$sum" ]; then
+if [ "$nested" = true ] || subst_path "$command" || [ "$(mentions "$command")" -gt "$sum" ]; then
   { echo "[merge gate] Blocked: run \`gh pr merge\` as its own top-level command so READY can check it."
     echo "A merge the gate cannot place (nested, after a variable, an unknown gh flag, merge text in an argument) never takes an override."
     echo "If this command does not merge, keep the words gh … pr … merge out of it: put the text in a file (-F / --body-file) or search for 'pr merg[e]'."

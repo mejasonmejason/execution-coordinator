@@ -1135,9 +1135,40 @@ printf '%s' "$cw" | (cd "$NR" && env -u COORD_SKILL_DIR HOME="$E0" PATH="$NJ" "$
 hj 'gh pr merge 5' | (cd "$NR" && env -u COORD_SKILL_DIR -u HOME bash "$RES" gate 2>/dev/null); t $? 2 "resolver: with HOME unset a merge blocks"
 echo '{}' | (cd "$NR" && env -u COORD_SKILL_DIR -u HOME bash "$RES" stop 2>/dev/null); t $? 0 "resolver: with HOME unset, stop exits 0"
 # A REST merge whose PR number comes from a command substitution is a merge the gate cannot place.
-for c in 'gh api -X PUT "repos/o/r/pulls/$(gh pr view --json number --jq .number)/merge"' 'gh api -X PUT repos/o/r/pulls/`cat n x`/merge'; do
-  g "$c" "$R"; t $? 2 "gate: blocks $c"
+while IFS= read -r c; do g "$c" "$R"; t $? 2 "gate: blocks $c"; done <<'CASES'
+gh api -X PUT repos/o/r/pulls/`/bin/cat n`/merge
+gh api -X PUT repos/o/r/pulls/`./pr.sh`/merge
+gh api -X PUT repos/o/r/pulls/`~/bin/pr x`/merge
+gh api -X PUT repos/o/r/pulls/` cat n`/merge
+gh api -X PUT repos/o/r/pulls/` cat n `/merge
+gh api -X PUT repos/o/r/pulls/`< n`/merge
+gh api -X PUT repos/o/r/pulls/"`cat n`"/merge
+gh api -X PUT "repos/o/r/pulls/1`cat n`/merge"
+gh api -X PUT repos/o/r/pulls/$X`cat n`/merge-async
+gh api -X PUT repos/o/r/pulls/`"cat" n`/merge
+gh api -X PUT repos/o/r/pulls/`\cat n`/merge
+gh api -X PUT repos/o/r/pulls/`(cat n)`/merge
+gh api -X PUT repos/o/r/pulls/`cat n x`/merge
+gh api -X PUT "repos/o/r/pulls/$(gh pr view --json number --jq .number)/merge"
+gh api -X PUT `echo repos/o/r/`pulls/` cat n `/merge
+CASES
+# Input the gate reads only in part: a \u escape or trailing garbage can hide the merge, so it blocks.
+for c in '{"command":"gh pr \u006derge 5"}x' "{\"tool_input\":{\"command\":\"gh pr merg''e 5\"}}x"; do
+  printf '%s' "$c" | "$gate" 2>/dev/null; t $? 2 "gate: partly read input blocks: $c"
 done
+echo '{"command":"ls"' | "$gate" 2>/dev/null; t $? 0 "gate: unreadable input that names no merge passes"
+# Merge text inside REST-like paths must not hide a real merge, and code spans in prose are not a merge.
+while IFS= read -r c; do g "$c" "$R"; t $? 2 "gate: blocks $c"; done <<'CASES'
+echo 'pulls/$('; gh pr "merge" 1 --disable-auto --body "pulls/`echo b`/merge"; gh pr "merge" 1 --disable-auto --body "pulls/$(echo b)/merge"
+echo pulls/$(bash -c "gh pr merge 5")/merged
+CASES
+while IFS= read -r c; do g "$c" "$R"; t $? 0 "gate: allows $c"; done <<'CASES'
+git commit -m 'docs: rename `pulls/` to `/merge`'
+git commit -m 'Read `pulls/5`, then see `docs/merge`'
+git commit -m 'docs: the api reads `pulls/5`, not `/merge`'
+git commit -m 'docs: `pulls/5` and `/merge`'
+git commit -m "docs: \`pulls/5\` and \`/merge\`"
+CASES
 rm -rf "$NJ" "$E0"
 # A hook that cannot start, crashes or times out blocks only with onFailure (Claude Code v2.1.295+). Every documented
 # install must set it on the gate: the keepalive.md JSON, the gate's own header, and the per-repo instructions.
